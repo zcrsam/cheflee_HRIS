@@ -9,6 +9,15 @@ export const apiEmployees = {
   remove: (id) => fetch(`/api/employees/${id}`, { method: "DELETE" }).then(j),
 };
 
+export const apiSupplies = {
+  list: () => fetch("/api/supplies").then(j),
+  create: (row) => fetch("/api/supplies", send("POST", row)).then(j),
+  update: (id, patch) => fetch(`/api/supplies/${id}`, send("PUT", patch)).then(j),
+  remove: (id) => fetch(`/api/supplies/${id}`, { method: "DELETE" }).then(j),
+};
+export const fromApiSupply = (s) => ({ id: String(s.id), name: s.name ?? "", qty: s.qty ?? "" });
+export const toApiSupply = (r) => ({ name: r.name ?? "", qty: r.qty || null });
+
 export const apiBirthdays = {
   list: () => fetch("/api/birthdays").then(j),
   create: (row) => fetch("/api/birthdays", send("POST", row)).then(j),

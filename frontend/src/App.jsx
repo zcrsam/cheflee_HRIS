@@ -5,7 +5,10 @@ import { HIRED } from "./seed.js";
 import { pickExtra } from "./hris-extras.jsx";
 import Sidebar, { slug } from "./Sidebar.jsx";
 import Attendance, { DAYS as WEEKDAYS } from "./Attendance.jsx";
-import ScheduleMgmt from "./ScheduleMgmt.jsx";
+import WorkSchedules from "./ScheduleManagement/WorkSchedules.jsx";
+import RestDays from "./ScheduleManagement/RestDays.jsx";
+import Supplies from "./Supplies.jsx";
+import { SCHED_CSS } from "./ScheduleManagement/ScheduleCommon.jsx";
 import Payroll from "./Payroll.jsx";
 import Dashboard, { DASH_CSS } from "./Dashboard.jsx";
 import Login, { LOGIN_CSS } from "./Login.jsx";
@@ -36,7 +39,7 @@ const MODULES = [
   M("Dashboard", "LayoutDashboard", "Main Menu", [], { fixed: true }),
   M("Employee Management", "Users", "Human Resource", ["Employee Directory", "Other Employment Documents", "Document Checklist", "Birthdays"]),
   M("Attendance Management", "Clock", "Human Resource"),
-  M("Schedule Management", "CalendarDays", "Human Resource", ["Work Schedules", "Shift Assignment", "Rest Days", "Holiday Management"]),
+  M("Schedule Management", "CalendarDays", "Human Resource", ["Work Schedules", "Rest Days"]),
   M("Leave Management", "Plane", "Human Resource", ["Leave Applications", "Leave Balances", "Leave History"]),
   M("Payroll Management", "Wallet", "Human Resource", ["Salary Information", "Payroll Processing", "Payslips"], { restricted: true }),
   M("Recruitment", "UserSearch", "Human Resource", ["Job Vacancies", "Applicants", "Interview Records"]),
@@ -221,6 +224,7 @@ export default function App() {
       <style>{THEME}</style>
       <style>{DASH_CSS}</style>
       <style>{LOGIN_CSS}</style>
+      <style>{SCHED_CSS}</style>
       {session ? (session.owner === "Employee" ? <EmployeePortal {...ctx} out={logout} /> : <Shell {...ctx} out={logout} />) : <Login users={users} setUsers={setUsers} onLogin={login} />}
       {toast && <div className={`toast ${toast.bad ? "bad" : ""}`}>{toast.bad ? <L.AlertCircle size={16} /> : <L.CheckCircle2 size={16} />} {toast.msg}</div>}
     </div>
@@ -255,6 +259,7 @@ function Shell(p) {
   const cn = (a) => can(mod.id, a);
   const Extra = mod && pickExtra(mod.id, active.sub);
   const em = mod?.id === "employee-management";
+  const sm = mod?.id === "schedule-management";
   return (
     <div className={`shell ${collapsed ? "col" : ""}`}>
       <Sidebar modules={modules} active={active} expanded={expanded} setExpanded={setExpanded} collapsed={collapsed} drawer={drawer} setDrawer={setDrawer} onToggle={toggle}
@@ -276,7 +281,9 @@ function Shell(p) {
             : em && active.sub === "birthdays" ? <Birthdays {...p} mod={mod} sub={active.sub} can={cn} />
             : mod.id === "company-forms" ? <FormsLibrary {...p} can={cn} />
             : mod.id === "attendance-management" ? <Attendance {...p} can={cn} />
-            : mod.id === "schedule-management" ? <ScheduleMgmt {...p} sub={active.sub || "work-schedules"} can={cn} />
+            : sm && (!active.sub || active.sub === "work-schedules") ? <WorkSchedules {...p} can={cn} />
+            : sm && active.sub === "rest-days" ? <RestDays {...p} can={cn} />
+            : mod.id === "office-supplies" ? <Supplies {...p} can={cn} />
             : mod.id === "payroll-management" && (active.sub === "payroll-processing" || active.sub === "payslips") ? <Payroll {...p} sub={active.sub} can={cn} />
             : Extra ? <Extra {...p} mod={mod} sub={active.sub} can={cn} />
             : em && active.sub === "employee-directory" ? <EmployeeDirectory key={mod.id + active.sub} {...p} mod={mod} can={cn} />
