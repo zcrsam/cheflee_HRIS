@@ -7,6 +7,12 @@ import { apiSupplies, fromApiSupply, toApiSupply } from "./api.js";
 const SP_CSS = `
 .sp-tbl{overflow:auto;max-height:calc(100vh - 260px);min-height:180px}
 .sp-tbl thead th{position:sticky;top:0;z-index:2}
+@media(max-width:560px){
+  .sp-tbl th,.sp-tbl td{padding:8px 10px;font-size:13px}
+  .sp-tbl td:first-child{white-space:normal;min-width:110px}
+  .sp-tbl{max-height:calc(100vh - 300px)}
+  .sp-bar .search{flex:1 1 160px}
+}
 `;
 const qtyNum = (q) => { const n = parseFloat(String(q ?? "").replace(/,/g, "")); return Number.isFinite(n) ? n : null; };
 const SORTS = {
@@ -50,7 +56,7 @@ export default function Supplies({ can, log, notify }) {
 
   return (<>
     <style>{SP_CSS}</style>
-    <div className="bar-t">
+    <div className="bar-t sp-bar">
       <div className="search"><L.Search size={15} /><input placeholder="Search supplies" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <select value={sort} onChange={(e) => setSort(e.target.value)} title="Sort">
         <option value="az">Name A–Z</option><option value="za">Name Z–A</option>

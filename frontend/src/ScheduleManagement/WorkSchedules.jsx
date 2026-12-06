@@ -245,7 +245,7 @@ const CSS = `
 .sa-root .sa-t td.ed button:hover{opacity:1}
 .sa-root .sa-t td.ed button:disabled{opacity:.2;cursor:default}
 .sa-root .sa-empty{padding:16px;text-align:center;opacity:.6;font-size:13px}
-.sa-root.sa-f{min-width:min(420px,86vw)}
+.sa-root.sa-f{min-width:0;width:100%}
 .sa-root .sa-seg{display:flex;gap:6px;margin:0 0 10px}
 .sa-root .sa-seg button{all:unset;cursor:pointer;flex:1;text-align:center;padding:6px 8px;border:1px solid var(--b);border-radius:8px;font-size:13px;font-weight:600;opacity:.7}
 .sa-root .sa-seg button.on{background:#111;color:#fff;border-color:#111;opacity:1}

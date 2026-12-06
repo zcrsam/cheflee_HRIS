@@ -68,6 +68,23 @@ const MODULES = [
   M("System Settings", "Settings", "System", [], { adminOnly: true, fixed: true }),
 ];
 
+/* storage key -> formal display name for Reports ("employee-management:employee-directory" -> "Employee Management — Employee Directory") */
+const KEY_LABELS = (() => {
+  const map = {
+    "employee-records:document-checklist": "Employee Management — Document Checklist",
+    "sched:restdays": "Schedule Management — Rest Days",
+    "sched:work": "Schedule Management — Work Schedules",
+    "sched:shift": "Schedule Management — Shift Assignment",
+    "sched:roster": "Schedule Management — Shift Assignment",
+  };
+  for (const m of MODULES) {
+    map[m.id] = m.label; map[m.id + ":main"] = m.label;
+    for (const s of m.subs) map[m.id + ":" + slug(s)] = `${m.label} — ${s}`;
+  }
+  return map;
+})();
+const keyLabel = (k) => KEY_LABELS[k] || k.split(":").map((p) => p.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())).join(" — ");
+
 const INIT_DATA = () => ({
   [EK]: EMP_ROWS(), "employee-records:document-checklist": CHECK_ROWS,
   "leave-management:leave-applications": [{ id: "l1", title: "Sample Employee", ref: "Sick Leave", owner: "HR Manager", branch: "Chef Lee Jr.", due: plus(3), days: 1, status: "Pending" }],
@@ -557,9 +574,9 @@ function Reports({ data, reportsOnly }) {
   const emps = data[EK] || [];
   return (<>
     {!reportsOnly && <><div className="grid2"><div className="card"><h3>Employees by department</h3><Bars items={count(emps, (r) => r.dept)} /></div><div className="card"><h3>Employees by branch</h3><Bars items={count(emps, (r) => r.branch)} color="var(--ink)" /></div></div>
-      <div className="grid2"><div className="card"><h3>Employees by status</h3><Bars items={count(emps, (r) => r.status)} /></div><div className="card"><h3>Records by module</h3><Bars items={count(all, (r) => r._k.split(":")[0])} color="var(--ink)" /></div></div></>}
+      <div className="grid2"><div className="card"><h3>Employees by status</h3><Bars items={count(emps, (r) => r.status)} /></div><div className="card"><h3>Records by module</h3><Bars items={count(all, (r) => keyLabel(r._k))} color="var(--ink)" /></div></div></>}
     {reportsOnly && <div className="card"><div className="bar-t"><label>From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label>To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label><button className="btn ghost" onClick={() => window.print()}><L.Printer size={15} /> Print</button></div>
       {keys.length === 0 && <p className="muted">No records yet.</p>}
-      {keys.map((k) => <p key={k} className="al"><span>{k} — {data[k].length} records</span><button className="btn ghost" onClick={() => gen(k)}><L.Download size={14} /> CSV</button></p>)}</div>}
+      {keys.map((k) => <p key={k} className="al"><span>{keyLabel(k)} — {data[k].length} records</span><button className="btn ghost" onClick={() => gen(k)}><L.Download size={14} /> CSV</button></p>)}</div>}
   </>);
 }
