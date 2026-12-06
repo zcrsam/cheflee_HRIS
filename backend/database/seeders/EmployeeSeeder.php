@@ -12,7 +12,7 @@ class EmployeeSeeder extends Seeder
         $rows = json_decode(file_get_contents(__DIR__.'/employees.json'), true);
 
         foreach ($rows as $row) {
-            Employee::create($row);
+            Employee::firstOrCreate(['title' => $row['title']], $row);
         }
     }
 }

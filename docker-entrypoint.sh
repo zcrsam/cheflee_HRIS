@@ -16,9 +16,10 @@ fi
 
 php artisan migrate --force --no-interaction
 
-# Seed only on a fresh database (employees table empty)
-SEED=$(php artisan tinker --execute='echo App\Models\Employee::count();' 2>/dev/null | tr -dc '0-9' || true)
-if [ -z "$SEED" ] || [ "$SEED" = "0" ]; then
+# Seed on a fresh database, or when a seeded table is still empty
+# (seeders are idempotent, so this is safe to run on every boot)
+NEEDS_SEED=$(php artisan tinker --execute='echo App\Models\Employee::count() + App\Models\Birthday::count();' 2>/dev/null | tr -dc '0-9' || true)
+if [ -z "$NEEDS_SEED" ] || [ "$NEEDS_SEED" -lt 35 ]; then
     php artisan db:seed --force --no-interaction || true
 fi
 

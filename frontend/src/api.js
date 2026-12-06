@@ -9,6 +9,15 @@ export const apiEmployees = {
   remove: (id) => fetch(`/api/employees/${id}`, { method: "DELETE" }).then(j),
 };
 
+export const apiBirthdays = {
+  list: () => fetch("/api/birthdays").then(j),
+  create: (row) => fetch("/api/birthdays", send("POST", row)).then(j),
+  update: (id, patch) => fetch(`/api/birthdays/${id}`, send("PUT", patch)).then(j),
+  remove: (id) => fetch(`/api/birthdays/${id}`, { method: "DELETE" }).then(j),
+};
+export const fromApiBirthday = (b) => ({ id: String(b.id), name: b.name ?? "", month: b.month ?? "", day: b.day ?? "" });
+export const toApiBirthday = (r) => ({ name: r.name ?? "", month: +r.month || 0, day: r.day === "" || r.day == null ? null : +r.day });
+
 /* Map between the API shape and the row shape the rest of the app uses (data["employee-management:employee-directory"]). */
 export const fromApi = (e) => ({
   id: String(e.id), title: e.title ?? "", ref: e.ref ?? "", owner: e.owner ?? "", branch: e.branch ?? "",
