@@ -291,6 +291,7 @@ function Shell(p) {
 /* ================== EMPLOYEE PORTAL (role: Employee) ================== */
 const LEAVE_TYPES = ["Vacation Leave", "Sick Leave", "Emergency Leave", "Others"];
 const SWAP_TYPES = ["Day-off swap", "Shift swap", "Schedule change"];
+const ATT_BC = { Present: "Approved", Late: "Pending", Working: "Active", Incomplete: "Overdue", "No punch": "Overdue", "Not in yet": "Inactive", "On leave": "Approved", "Rest day": "Inactive" };
 const EP_CSS = `
 .ep{min-height:100vh;background:var(--bg);color:var(--ink)}
 .ep-top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;height:64px;padding:0 24px;background:var(--bg);border-bottom:1px solid var(--bd)}
@@ -328,6 +329,17 @@ function EmployeePortal({ session, data, setData, theme, setTheme, out, log, not
   };
   const restDays = (emp?.sched?.rest || []).map((d) => WEEKDAYS[d]).join(", ");
   const info = [["Email", session.ref], ["Role", "Employee"], ["Position", emp?.owner], ["Department", emp?.dept], ["Branch", emp?.branch], ["Date hired", emp?.due], ["Rest days", restDays]];
+  // ---- My attendance (own DTR, computed from biometric punches) ----
+  const [attMonth, setAttMonth] = useState(today.slice(0, 7)); // "YYYY-MM"
+  const curMonth = today.slice(0, 7);
+  const attFrom = attMonth + "-01";
+  const attTo = attMonth + "-" + String(new Date(+attMonth.slice(0, 4), +attMonth.slice(5), 0).getDate()).padStart(2, "0");
+  const attCfg = { ...BIO_DEFAULTS, ...(data["bio:config"] || {}) };
+  const attRows = emp?.ref ? dtr({ logs: data["bio:logs"] || [], employees: [emp], from: attFrom, to: attTo > today ? today : attTo, cfg: attCfg, leaves: all, now: new Date() }) : [];
+  const attLabel = new Date(+attMonth.slice(0, 4), +attMonth.slice(5) - 1, 2).toLocaleString("en", { month: "long", year: "numeric" });
+  const shiftMonth = (delta) => { const d = new Date(+attMonth.slice(0, 4), +attMonth.slice(5) - 1 + delta, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+  const attTime = (ts) => (ts ? ts.slice(11, 16) : "—");
+  const attMins = (m) => (m ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : "—");
   return (
     <div className="ep">
       <style>{EP_CSS}</style>
@@ -354,6 +366,15 @@ function EmployeePortal({ session, data, setData, theme, setTheme, out, log, not
           <table><thead><tr><th>Type</th><th>Date</th><th>Details</th><th>Status</th></tr></thead><tbody>
             {reqs.map((r) => <tr key={r.id}><td>{r.ref}</td><td>{r.due}</td><td className="muted">{r.notes}</td><td><span className={`badge ${sc(r.status)}`}>{r.status}</span></td></tr>)}
             {!reqs.length && <tr><td colSpan={4} className="muted pad">No schedule requests yet.</td></tr>}</tbody></table>
+        </div>
+        <div className="card tbl">
+          <div className="ep-head"><h3>My attendance</h3><div className="row">
+            <button className="icon" disabled={attMonth <= "2000-01"} onClick={() => setAttMonth(shiftMonth(-1))}><L.ChevronLeft size={16} /></button>
+            <b style={{ minWidth: 120, textAlign: "center" }}>{attLabel}</b>
+            <button className="icon" disabled={attMonth >= curMonth} onClick={() => setAttMonth(shiftMonth(1))}><L.ChevronRight size={16} /></button></div></div>
+          {!emp?.ref ? <p className="muted pad">No biometric ID is linked to your record yet, so attendance can't be shown. Ask HR to assign one in Attendance → Biometric IDs.</p> : <table><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Paid</th><th>Late</th><th>OT</th><th>Status</th></tr></thead><tbody>
+            {attRows.map((r) => <tr key={r.id}><td>{r.date.slice(5).replace("-", "/")}</td><td>{attTime(r.p.in1)}</td><td>{attTime(r.p.out2 || r.p.out1)}</td><td>{attMins(r.paid)}</td><td>{attMins(r.late)}</td><td>{attMins(r.ot)}</td><td><span className={`badge ${ATT_BC[r.status] || "Inactive"}`}>{r.status}</span></td></tr>)}
+            {!attRows.length && <tr><td colSpan={7} className="muted pad">No attendance records for {attLabel}.</td></tr>}</tbody></table>}
         </div>
       </div>
       {req && <Modal title="Request leave" close={() => setReq(null)}><form className="form" onSubmit={submit}>
