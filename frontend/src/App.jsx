@@ -86,7 +86,7 @@ const Icon = ({ n, ...p }) => { const C = L[n] || L.Circle; return <C size={18} 
    Change the whole look from the variables at the top (--gold is the accent). */
 const THEME = `
 .cl{--gold:#C9A24A;--gold-d:#94731F;--red:#C9A24A;--ink:#111113;--mut:#77777c;--bd:#ECEBE6;--bg:#FAFAF8;--card:#FFFFFF;--soft:#F3F2EE;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
-.cl.dark{--gold-d:#D8B65C;--ink:#F4F4F5;--mut:#9A9AA1;--bd:#26262B;--bg:#0E0E10;--card:#161619;--soft:#1E1E22}
+.cl.dark{--gold-d:#D8B65C;--ink:#F4F4F5;--mut:#9A9AA1;--bd:#333338;--bg:#1C1C1F;--card:#26262B;--soft:#2E2E33}
 .cl .main,.cl .body,.cl .shell{background:var(--bg);color:var(--ink)}
 /* content always fills the space the sidebar leaves (grows when the sidebar collapses) */
 .cl .main{min-width:0;flex:1 1 0}
@@ -177,7 +177,7 @@ const THEME = `
 .cl .err{background:#FBE8E6;color:#B42318;border-radius:10px}
 
 /* login */
-.cl .portal-l{background:#0E0E10;color:#F4F4F5}
+.cl .portal-l{background:#1C1C1F;color:#F4F4F5}
 .cl .portal-l .brand{color:var(--gold)}
 .cl .portal-l h1{color:#fff;letter-spacing:-.02em}
 .cl .portal-l p,.cl .portal-l small{color:#A1A1A6}
@@ -195,7 +195,7 @@ export default function App() {
   const [audit, setAudit] = useStore("audit", []);
   const [read, setRead] = useStore("read", []);
   const [toast, setToast] = useState(null);
-  useEffect(() => { document.documentElement.style.colorScheme = theme; document.body.style.background = theme === "dark" ? "#0E0E10" : "#FAFAF8"; }, [theme]);
+  useEffect(() => { document.documentElement.style.colorScheme = theme; document.body.style.background = theme === "dark" ? "#1C1C1F" : "#FAFAF8"; }, [theme]);
   // one-time migrations for data saved by older versions
   useEffect(() => { try { if (localStorage.getItem("cl:mig-v4")) return; localStorage.setItem("cl:mig-v4", "1");
     setData((d) => ({ ...INIT_DATA(), ...d, [EK]: (d[EK] || EMP_ROWS()).map((r) => ({ birth: "", ref: "", ...r })) })); } catch {} }, []);
