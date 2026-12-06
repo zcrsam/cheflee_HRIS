@@ -93,7 +93,7 @@ const THEME = `
 .cl .body{width:100%;max-width:none;box-sizing:border-box}
 .cl .side{background:var(--card)!important;border-right:1px solid var(--bd)!important;box-shadow:none!important}
 .cl .top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;height:68px;min-height:68px;padding:0 24px!important;background:var(--bg)!important;border-bottom:1px solid var(--bd)!important;box-shadow:none!important}
-@media (max-width:860px){.cl .top{padding:0 14px!important;height:60px;min-height:60px}}
+@media (max-width:860px){.cl .top{padding:0 14px!important;height:60px;min-height:60px}.cl .theme-toggle span{display:none}.cl .theme-toggle{padding:0 10px}}
 .cl .top h1{margin:0;font-size:18px;font-weight:700;line-height:1;letter-spacing:-.01em;color:var(--ink)}
 .cl .top .icon{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;padding:0;flex:none}
 .cl .top .icon .dot{position:absolute;top:-4px;right:-4px}
@@ -115,6 +115,7 @@ const THEME = `
 .cl .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--bd)}
 .cl .btn.ghost:hover{background:rgba(201,162,74,.12);border-color:var(--gold);color:var(--ink)}
 .cl .btn:disabled{opacity:.45;cursor:not-allowed}
+.cl .theme-toggle{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 12px;font-size:13px;white-space:nowrap}
 .cl .icon{color:var(--ink);border-radius:10px}
 .cl .icon:hover{background:var(--soft)}
 .cl .dot{background:var(--gold);color:#111}
@@ -262,7 +263,7 @@ function Shell(p) {
       <main className="main">
         <header className="top">
           <h1>{active.subLabel || mod?.label}</h1><div className="grow" />
-          <button className="icon" title="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={18} /> : <L.Moon size={18} />}</button>
+          <button className="btn ghost theme-toggle" title="Toggle dark / light mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={15} /> : <L.Moon size={15} />}<span>{theme === "dark" ? "Light mode" : "Dark mode"}</span></button>
           <button className="icon" title="Notifications" onClick={() => go("notifications")}><L.Bell size={18} />{unread > 0 && <em className="dot">{unread}</em>}</button></header>
         <div className="body">
           {!allowed ? <div className="card empty"><L.Lock size={28} /><h3>Access denied</h3><p>Your role has no permission for this module. Ask an Admin to update it in Roles & Permissions.</p></div>
@@ -320,7 +321,7 @@ function EmployeePortal({ session, data, setData, theme, setTheme, out, log, not
       <style>{EP_CSS}</style>
       <header className="ep-top">
         {logo && <img src={logo} alt="" />}<b>Chef Lee · Employee Portal</b><div style={{ flex: 1 }} />
-        <button className="icon" title="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={18} /> : <L.Moon size={18} />}</button>
+        <button className="btn ghost theme-toggle" title="Toggle dark / light mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={15} /> : <L.Moon size={15} />}<span>{theme === "dark" ? "Light mode" : "Dark mode"}</span></button>
         <button className="btn ghost" onClick={out}><L.LogOut size={15} /> Sign out</button>
       </header>
       <div className="ep-body">
