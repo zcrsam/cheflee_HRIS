@@ -22,4 +22,10 @@ if [ -z "$SEED" ] || [ "$SEED" = "0" ]; then
     php artisan db:seed --force --no-interaction || true
 fi
 
+# Hosts like Render inject $PORT — make Apache listen on it
+if [ -n "$PORT" ]; then
+    sed -i "s/^Listen 80$/Listen $PORT/" /etc/apache2/ports.conf
+    sed -i "s/<VirtualHost \*:80>/<VirtualHost *:$PORT>/" /etc/apache2/sites-enabled/000-default.conf
+fi
+
 exec "$@"
