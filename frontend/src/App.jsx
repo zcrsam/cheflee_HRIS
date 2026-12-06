@@ -4,7 +4,7 @@ import { CSS } from "./styles.js";
 import { HIRED } from "./seed.js";
 import { pickExtra } from "./hris-extras.jsx";
 import Sidebar, { slug } from "./Sidebar.jsx";
-import Attendance from "./Attendance.jsx";
+import Attendance, { DAYS as WEEKDAYS } from "./Attendance.jsx";
 import ScheduleMgmt from "./ScheduleMgmt.jsx";
 import Payroll from "./Payroll.jsx";
 import Dashboard, { DASH_CSS } from "./Dashboard.jsx";
@@ -86,14 +86,14 @@ const Icon = ({ n, ...p }) => { const C = L[n] || L.Circle; return <C size={18} 
    Change the whole look from the variables at the top (--gold is the accent). */
 const THEME = `
 .cl{--gold:#C9A24A;--gold-d:#94731F;--red:#C9A24A;--ink:#111113;--mut:#77777c;--bd:#ECEBE6;--bg:#FAFAF8;--card:#FFFFFF;--soft:#F3F2EE;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
-.cl.dark{--gold-d:#D8B65C;--ink:#F4F4F5;--mut:#9A9AA1;--bd:#333338;--bg:#1C1C1F;--card:#26262B;--soft:#2E2E33}
+.cl.dark{--gold-d:#D8B65C;--ink:#F4F4F5;--mut:#9A9AA1;--bd:#26262B;--bg:#0E0E10;--card:#161619;--soft:#1E1E22}
 .cl .main,.cl .body,.cl .shell{background:var(--bg);color:var(--ink)}
 /* content always fills the space the sidebar leaves (grows when the sidebar collapses) */
 .cl .main{min-width:0;flex:1 1 0}
 .cl .body{width:100%;max-width:none;box-sizing:border-box}
 .cl .side{background:var(--card)!important;border-right:1px solid var(--bd)!important;box-shadow:none!important}
 .cl .top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;height:68px;min-height:68px;padding:0 24px!important;background:var(--bg)!important;border-bottom:1px solid var(--bd)!important;box-shadow:none!important}
-@media (max-width:860px){.cl .top{padding:0 14px!important;height:60px;min-height:60px}.cl .theme-toggle span{display:none}.cl .theme-toggle{padding:0 10px}}
+@media (max-width:860px){.cl .top{padding:0 14px!important;height:60px;min-height:60px}}
 .cl .top h1{margin:0;font-size:18px;font-weight:700;line-height:1;letter-spacing:-.01em;color:var(--ink)}
 .cl .top .icon{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;padding:0;flex:none}
 .cl .top .icon .dot{position:absolute;top:-4px;right:-4px}
@@ -115,7 +115,6 @@ const THEME = `
 .cl .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--bd)}
 .cl .btn.ghost:hover{background:rgba(201,162,74,.12);border-color:var(--gold);color:var(--ink)}
 .cl .btn:disabled{opacity:.45;cursor:not-allowed}
-.cl .theme-toggle{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 12px;font-size:13px;white-space:nowrap}
 .cl .icon{color:var(--ink);border-radius:10px}
 .cl .icon:hover{background:var(--soft)}
 .cl .dot{background:var(--gold);color:#111}
@@ -178,7 +177,7 @@ const THEME = `
 .cl .err{background:#FBE8E6;color:#B42318;border-radius:10px}
 
 /* login */
-.cl .portal-l{background:#1C1C1F;color:#F4F4F5}
+.cl .portal-l{background:#0E0E10;color:#F4F4F5}
 .cl .portal-l .brand{color:var(--gold)}
 .cl .portal-l h1{color:#fff;letter-spacing:-.02em}
 .cl .portal-l p,.cl .portal-l small{color:#A1A1A6}
@@ -196,7 +195,7 @@ export default function App() {
   const [audit, setAudit] = useStore("audit", []);
   const [read, setRead] = useStore("read", []);
   const [toast, setToast] = useState(null);
-  useEffect(() => { document.documentElement.style.colorScheme = theme; document.body.style.background = theme === "dark" ? "#1C1C1F" : "#FAFAF8"; }, [theme]);
+  useEffect(() => { document.documentElement.style.colorScheme = theme; document.body.style.background = theme === "dark" ? "#0E0E10" : "#FAFAF8"; }, [theme]);
   // one-time migrations for data saved by older versions
   useEffect(() => { try { if (localStorage.getItem("cl:mig-v4")) return; localStorage.setItem("cl:mig-v4", "1");
     setData((d) => ({ ...INIT_DATA(), ...d, [EK]: (d[EK] || EMP_ROWS()).map((r) => ({ birth: "", ref: "", ...r })) })); } catch {} }, []);
@@ -263,7 +262,7 @@ function Shell(p) {
       <main className="main">
         <header className="top">
           <h1>{active.subLabel || mod?.label}</h1><div className="grow" />
-          <button className="btn ghost theme-toggle" title="Toggle dark / light mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={15} /> : <L.Moon size={15} />}<span>{theme === "dark" ? "Light mode" : "Dark mode"}</span></button>
+          <button className="icon" title="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={18} /> : <L.Moon size={18} />}</button>
           <button className="icon" title="Notifications" onClick={() => go("notifications")}><L.Bell size={18} />{unread > 0 && <em className="dot">{unread}</em>}</button></header>
         <div className="body">
           {!allowed ? <div className="card empty"><L.Lock size={28} /><h3>Access denied</h3><p>Your role has no permission for this module. Ask an Admin to update it in Roles & Permissions.</p></div>
@@ -291,6 +290,7 @@ function Shell(p) {
 
 /* ================== EMPLOYEE PORTAL (role: Employee) ================== */
 const LEAVE_TYPES = ["Vacation Leave", "Sick Leave", "Emergency Leave", "Others"];
+const SWAP_TYPES = ["Day-off swap", "Shift swap", "Schedule change"];
 const EP_CSS = `
 .ep{min-height:100vh;background:var(--bg);color:var(--ink)}
 .ep-top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;height:64px;padding:0 24px;background:var(--bg);border-bottom:1px solid var(--bd)}
@@ -303,39 +303,57 @@ const EP_CSS = `
 .ep-grid b{font-weight:600;word-break:break-word}
 .ep-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px 0}
 .ep-head h3{margin:0;font-size:15px}
+.ep-head .row{margin-top:0;justify-content:flex-end}
 @media (max-width:600px){.ep-top{padding:0 14px}.ep-body{padding:16px 14px}}
 `;
 function EmployeePortal({ session, data, setData, theme, setTheme, out, log, notify }) {
   const key = "leave-management:leave-applications", all = data[key] || [];
   const mine = all.filter((l) => l.title === session.title);
   const emp = (data[EK] || []).find((e) => e.title.trim().toLowerCase() === session.title.trim().toLowerCase());
-  const [req, setReq] = useState(null);
+  const rkey = "employee-requests:requests", reqs = (data[rkey] || []).filter((r) => r.title === session.title);
+  const coworkers = (data[EK] || []).filter((e) => e.title.trim().toLowerCase() !== session.title.trim().toLowerCase() && e.status !== "Separated");
+  const [req, setReq] = useState(null), [swap, setSwap] = useState(null);
   const submit = (e) => {
     e.preventDefault(); if (!req.due) return notify("Choose a start date.", true);
     setData({ ...data, [key]: [...all, { id: "l" + Date.now(), title: session.title, ref: req.ref, owner: "HR Manager", branch: emp?.branch || "Chef Lee Main", due: req.due, days: Math.max(1, +req.days || 1), status: "Pending", notes: req.notes || "" }] });
     log(`Leave request filed by ${session.title}`); notify("Leave request submitted"); setReq(null);
   };
-  const info = [["Email", session.ref], ["Role", "Employee"], ["Position", emp?.owner], ["Department", emp?.dept], ["Branch", emp?.branch], ["Date hired", emp?.due]];
+  const submitSwap = (e) => {
+    e.preventDefault();
+    if (!swap.with) return notify("Choose the coworker.", true);
+    if (!swap.due) return notify("Choose the date affected.", true);
+    const mate = coworkers.find((x) => x.id === swap.with);
+    setData({ ...data, [rkey]: [...(data[rkey] || []), { id: "q" + Date.now(), title: session.title, ref: swap.ref, owner: "HR Manager", branch: emp?.branch || "Chef Lee Main", due: swap.due, status: "Pending", notes: `With ${mate?.title || ""} — ${swap.notes || ""}` }] });
+    log(`${swap.ref} requested by ${session.title}${mate ? ` with ${mate.title}` : ""}`); notify("Request submitted — HR will review it"); setSwap(null);
+  };
+  const restDays = (emp?.sched?.rest || []).map((d) => WEEKDAYS[d]).join(", ");
+  const info = [["Email", session.ref], ["Role", "Employee"], ["Position", emp?.owner], ["Department", emp?.dept], ["Branch", emp?.branch], ["Date hired", emp?.due], ["Rest days", restDays]];
   return (
     <div className="ep">
       <style>{EP_CSS}</style>
       <header className="ep-top">
         {logo && <img src={logo} alt="" />}<b>Chef Lee · Employee Portal</b><div style={{ flex: 1 }} />
-        <button className="btn ghost theme-toggle" title="Toggle dark / light mode" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={15} /> : <L.Moon size={15} />}<span>{theme === "dark" ? "Light mode" : "Dark mode"}</span></button>
+        <button className="icon" title="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={18} /> : <L.Moon size={18} />}</button>
         <button className="btn ghost" onClick={out}><L.LogOut size={15} /> Sign out</button>
       </header>
       <div className="ep-body">
-        <div><h2>Welcome, {session.title.split(/[ ,]+/).filter(Boolean)[0]}</h2><span className="muted">Your profile and leave requests</span></div>
+        <div><h2>Welcome, {session.title.split(/[ ,]+/).filter(Boolean)[0]}</h2><span className="muted">Your profile, leave and schedule requests</span></div>
         <div className="card">
           <div className="ep-head"><h3>My profile</h3></div>
           <div className="ep-grid">{info.map(([k, v]) => <div key={k}><small className="muted">{k}</small><b>{v || "—"}</b></div>)}</div>
           {!emp && <p className="muted" style={{ margin: 0, padding: "0 18px 16px", fontSize: 13 }}>No employee record is linked to your account yet. HR will link it after approval.</p>}
         </div>
         <div className="card tbl">
-          <div className="ep-head"><h3>My leave requests</h3><button className="btn" onClick={() => setReq({ ref: LEAVE_TYPES[0], due: today, days: 1, notes: "" })}><L.Plus size={15} /> Request leave</button></div>
+          <div className="ep-head"><h3>My leave requests</h3><div className="row"><button className="btn ghost" onClick={() => setSwap({ ref: SWAP_TYPES[0], with: "", due: today, notes: "" })}><L.CalendarClock size={15} /> Swap / change schedule</button><button className="btn" onClick={() => setReq({ ref: LEAVE_TYPES[0], due: today, days: 1, notes: "" })}><L.Plus size={15} /> Request leave</button></div></div>
           <table><thead><tr><th>Type</th><th>Start</th><th>Days</th><th>Status</th></tr></thead><tbody>
             {mine.map((l) => <tr key={l.id}><td>{l.ref}</td><td>{l.due}</td><td>{l.days}</td><td><span className={`badge ${sc(l.status)}`}>{l.status}</span></td></tr>)}
             {!mine.length && <tr><td colSpan={4} className="muted pad">No leave requests yet.</td></tr>}</tbody></table>
+        </div>
+        <div className="card tbl">
+          <div className="ep-head"><h3>My schedule requests</h3></div>
+          <table><thead><tr><th>Type</th><th>Date</th><th>Details</th><th>Status</th></tr></thead><tbody>
+            {reqs.map((r) => <tr key={r.id}><td>{r.ref}</td><td>{r.due}</td><td className="muted">{r.notes}</td><td><span className={`badge ${sc(r.status)}`}>{r.status}</span></td></tr>)}
+            {!reqs.length && <tr><td colSpan={4} className="muted pad">No schedule requests yet.</td></tr>}</tbody></table>
         </div>
       </div>
       {req && <Modal title="Request leave" close={() => setReq(null)}><form className="form" onSubmit={submit}>
@@ -343,6 +361,12 @@ function EmployeePortal({ session, data, setData, theme, setTheme, out, log, not
         <label>Start date<input type="date" value={req.due} onChange={(e) => setReq({ ...req, due: e.target.value })} /></label>
         <label>Days<input type="number" min="1" value={req.days} onChange={(e) => setReq({ ...req, days: e.target.value })} /></label>
         <label>Reason<textarea rows={3} value={req.notes} onChange={(e) => setReq({ ...req, notes: e.target.value })} /></label>
+        <button className="btn">Submit request</button></form></Modal>}
+      {swap && <Modal title="Swap / change schedule" close={() => setSwap(null)}><form className="form" onSubmit={submitSwap}>
+        <label>Request type<select value={swap.ref} onChange={(e) => setSwap({ ...swap, ref: e.target.value })}>{SWAP_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
+        <label>With<select value={swap.with} onChange={(e) => setSwap({ ...swap, with: e.target.value })}><option value="">Choose coworker…</option>{coworkers.map((x) => <option key={x.id} value={x.id}>{x.title}{x.dept ? ` · ${x.dept}` : ""}</option>)}</select></label>
+        <label>Date affected<input type="date" value={swap.due} onChange={(e) => setSwap({ ...swap, due: e.target.value })} /></label>
+        <label>Reason<textarea rows={3} value={swap.notes} onChange={(e) => setSwap({ ...swap, notes: e.target.value })} placeholder="e.g. I can't work my rest day, can we swap?" /></label>
         <button className="btn">Submit request</button></form></Modal>}
     </div>
   );

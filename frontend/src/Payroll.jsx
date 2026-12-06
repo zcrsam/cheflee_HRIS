@@ -4,8 +4,14 @@ import { BIO_DEFAULTS, dtr, ymd } from "./biometric.js";
 import { PAY_DEFAULTS, SAL_KEY, peso, periodRange, computePayroll } from "./payroll.js";
 
 /* Payroll Processing + Payslips. Reads: bio:logs, bio:config, employee directory, leave applications,
-   Salary Information. Writes: pay:config (rates) and pay:adj:<from>_<to> (manual adjustments).
-   Admin-only editing of rates is enforced by `can("edit")` + the Admin check below. */
+   Salary Information. Writes: pay:config (rules) and pay:adj:<from>_<to> (manual adjustments).
+   Admin-only editing of rules is enforced by `can("edit")` + the Admin check below.
+
+   OT RATE: always computed per employee from that employee's own daily salary:
+       OT per hour = (daily salary ÷ hours per day) × (1 + OT premium %)
+   e.g. Sarah ₱480/day ÷ 8 = ₱60/hr, Executive ₱1,000/day ÷ 8 = ₱125/hr.
+   Change an employee's salary in Salary Information and their OT rate follows automatically.
+   The old global "OT rate override" is no longer used (it is forced to 0 below). */
 
 const EK = "employee-management:employee-directory";
 const q2 = (c) => `"${String(c ?? "").replace(/"/g, '""')}"`;
@@ -39,13 +45,15 @@ export default function Payroll({ sub, data, setData, can, log, notify, session 
   const rawCfg = data["bio:config"], rawPay = data["pay:config"], rawEmps = data[EK], rawLv = data["leave-management:leave-applications"];
   const cfg = useMemo(() => ({ ...BIO_DEFAULTS, ...(rawCfg || {}) }), [rawCfg]);
   const pay = useMemo(() => ({ ...PAY_DEFAULTS, ...(rawPay || {}) }), [rawPay]);
+  // OT is always per employee (daily salary ÷ hours per day), so any saved global override is ignored
+  const payCalc = useMemo(() => ({ ...pay, otRate: 0 }), [pay]);
   const emps = useMemo(() => (rawEmps || []).filter((e) => e.status !== "Separated"), [rawEmps]);
   const leaves = useMemo(() => (rawLv || []).filter((l) => l.status === "Approved"), [rawLv]);
   const logs = data["bio:logs"] || [], salaries = data[SAL_KEY] || [];
   const adjKey = `pay:adj:${from}_${to}`, adj = data[adjKey] || {};
 
   const rows = useMemo(() => dtr({ logs, employees: emps, from, to, cfg, leaves, now: new Date() }), [logs, emps, from, to, cfg, leaves]);
-  const { lines, totals } = useMemo(() => computePayroll({ employees: emps, salaries, rows, pay, adj, from, to }), [emps, salaries, rows, pay, adj, from, to]);
+  const { lines, totals } = useMemo(() => computePayroll({ employees: emps, salaries, rows, pay: payCalc, adj, from, to }), [emps, salaries, rows, payCalc, adj, from, to]);
   const list = lines.filter((l) => l.title.toLowerCase().includes(q.toLowerCase()));
 
   const setPay = (k, v) => setData((d) => ({ ...d, "pay:config": { ...PAY_DEFAULTS, ...(d["pay:config"] || {}), [k]: Math.max(0, +v || 0) } }));
@@ -56,7 +64,8 @@ export default function Payroll({ sub, data, setData, can, log, notify, session 
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([[head, ...body].map((r) => r.map(q2).join(",")).join("\n")], { type: "text/csv" }));
     a.download = `payroll-${from}_${to}.csv`; a.click(); log(`Exported payroll ${from} to ${to}`);
   };
-  const otExample = pay.otRate > 0 ? `${peso(pay.otRate)} per hour (fixed)` : `${peso(480 / pay.hoursPerDay * (1 + pay.otPremium / 100))} per hour for a ₱480 daily rate`;
+  const perHr = (daily) => peso((daily / (pay.hoursPerDay || 8)) * (1 + pay.otPremium / 100));
+  const otExample = `${peso(480)}/day → ${perHr(480)}/hr · ${peso(1000)}/day → ${perHr(1000)}/hr`;
 
   return (<>
     <div className="bar-t">
@@ -68,23 +77,23 @@ export default function Payroll({ sub, data, setData, can, log, notify, session 
 
     {!slips && <div className="card form" style={{ marginBottom: 14 }}>
       <h3>Pay rules</h3>
-      <label>Hours per day (hourly rate = daily rate ÷ this)<input type="number" min="1" disabled={!isAdmin} value={pay.hoursPerDay} onChange={(e) => setPay("hoursPerDay", e.target.value)} /></label>
+      <label>Hours per day (OT rate per hour = each employee's daily salary ÷ this)<input type="number" min="1" disabled={!isAdmin} value={pay.hoursPerDay} onChange={(e) => setPay("hoursPerDay", e.target.value)} /></label>
       <label>Overtime premium (%) — 0 means OT is paid at the regular hourly rate<input type="number" min="0" disabled={!isAdmin} value={pay.otPremium} onChange={(e) => setPay("otPremium", e.target.value)} /></label>
-      <label>OT rate override (₱ per hour, 0 = use the formula)<input type="number" min="0" disabled={!isAdmin} value={pay.otRate} onChange={(e) => setPay("otRate", e.target.value)} /></label>
       <label>Working days per month (monthly staff)<input type="number" min="1" disabled={!isAdmin} value={pay.workingDays} onChange={(e) => setPay("workingDays", e.target.value)} /></label>
-      <p className="muted">Now: {otExample}. Work schedules are set per employee in Attendance Management → Schedules.</p></div>}
+      <p className="muted">OT per hour: {otExample}. Each employee's OT follows their own salary; the Admin edits salaries in Salary Information. Work schedules are set per employee in Attendance Management → Schedules.</p></div>}
 
     {!logs.length && <div className="card empty"><L.Fingerprint size={28} /><h3>No attendance yet</h3><p>Sync or import punches in Attendance Management, then payroll fills in automatically.</p></div>}
 
-    {!slips && <div className="card tbl"><table><thead><tr><th>Employee</th><th>Rate</th><th>Days</th><th>Late</th><th>Undertime</th><th>OT</th><th>Basic</th><th>Late ded.</th><th>OT pay</th><th>Adjustment</th><th>Net pay</th><th /></tr></thead><tbody>
+    {!slips && <div className="card tbl"><table><thead><tr><th>Employee</th><th>Rate</th><th>Days</th><th>Late</th><th>Undertime</th><th>OT</th><th>OT / hr</th><th>Basic</th><th>Late ded.</th><th>OT pay</th><th>Adjustment</th><th>Net pay</th><th /></tr></thead><tbody>
       {list.map((l) => <tr key={l.id}><td>{l.title}<small className="muted" style={{ display: "block" }}>{l.type} · {l.dept || l.pos}</small></td>
         <td>{l.rate ? peso(l.rate) : "—"}</td><td>{l.daysPaid}<small className="muted"> /{l.days}</small></td><td>{l.lateMin ? `${l.lateMin} min` : "—"}</td><td>{l.underMin ? `${l.underMin} min` : "—"}</td><td>{l.otMin ? hrs(l.otMin) : "—"}</td>
+        <td>{l.otPerHour ? peso(l.otPerHour) : "—"}</td>
         <td>{peso(l.basic)}</td><td>{l.lateDed ? "-" + peso(l.lateDed) : "—"}</td><td>{l.otPay ? peso(l.otPay) : "—"}</td>
         <td>{edit ? <input style={{ width: 90 }} type="number" step="0.01" defaultValue={l.adj || ""} placeholder="0" key={adjKey + l.id} onBlur={(e) => +e.target.value !== l.adj && setAdj(l.id, { amt: +e.target.value || 0 })} /> : peso(l.adj)}</td>
         <td><b>{peso(l.net)}</b>{l.flags.map((f) => <span key={f} className="badge Overdue" style={{ display: "block", marginTop: 3 }}>{f}</span>)}</td>
         <td className="act"><button className="icon" title="Payslip" onClick={() => setView(l)}><L.FileText size={15} /></button></td></tr>)}
-      {!list.length && <tr><td colSpan={12} className="muted pad">No employees found.</td></tr>}
-      {list.length > 0 && <tr className="grp-r"><td colSpan={6}>Total ({totals.paid} paid)</td><td>{peso(totals.basic)}</td><td>{totals.lateDed ? "-" + peso(totals.lateDed) : "—"}</td><td>{peso(totals.otPay)}</td><td /><td colSpan={2}><b>{peso(totals.net)}</b></td></tr>}
+      {!list.length && <tr><td colSpan={13} className="muted pad">No employees found.</td></tr>}
+      {list.length > 0 && <tr className="grp-r"><td colSpan={7}>Total ({totals.paid} paid)</td><td>{peso(totals.basic)}</td><td>{totals.lateDed ? "-" + peso(totals.lateDed) : "—"}</td><td>{peso(totals.otPay)}</td><td /><td colSpan={2}><b>{peso(totals.net)}</b></td></tr>}
     </tbody></table></div>}
 
     {slips && <div className="card tbl"><table><thead><tr><th>Employee</th><th>Period</th><th>Net pay</th><th /></tr></thead><tbody>

@@ -64,7 +64,7 @@ const SB_CSS = `
 .fly button{font:inherit;font-size:13px;text-align:left;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}
 .fly button:hover{background:rgba(201,162,74,.14)}
 .fly button.on{color:#9A7621;font-weight:600;background:rgba(201,162,74,.14)}
-.cl.dark .fly{background:#26262B;color:#f4f4f5}
+.cl.dark .fly{background:#1c1c1f;color:#f4f4f5}
 .cl.dark .fly-t,.cl.dark .fly button.on{color:#C9A24A}
 
 /* round burger that opens the drawer on mobile (not in the top bar) */
