@@ -69,6 +69,7 @@ const SB_CSS = `
 
 /* round burger that opens the drawer on mobile (not in the top bar) */
 .sb-mobile{display:none}
+.sb-scrim{display:none}
 
 @media (min-width:861px){
   /* layout: sidebar on the left, page on the right */
@@ -87,10 +88,15 @@ const SB_CSS = `
 }
 
 @media (max-width:860px){
-  .sb-mobile{display:inline-grid;place-items:center;position:fixed;top:14px;left:14px;z-index:40;width:40px;height:40px;padding:0}
+  .sb-mobile{display:inline-grid;place-items:center;position:fixed;top:14px;left:14px;z-index:60;width:40px;height:40px;padding:0}
   .sb-mobile.hide{display:none}
   .cl .top{padding-left:64px!important}
   .fly,.fly-bg{display:none}
+  /* drawer must sit above the sticky top bar (z-index:30) and the floating burger, otherwise the logo/header is covered */
+  .cl .side{z-index:70}
+  .cl .side nav{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+  .cl .side .side-h{padding-top:calc(18px + env(safe-area-inset-top,0px))}
+  .sb-scrim{display:block;position:fixed;inset:0;z-index:65;background:rgba(10,10,10,.45);backdrop-filter:blur(2px)}
 }
 `;
 
@@ -116,10 +122,11 @@ export default function Sidebar({ modules, active, expanded, setExpanded, collap
   return (<>
     <style>{SB_CSS}</style>
     <button className={`icon sb-mobile ${drawer ? "hide" : ""}`} title="Show menu" onClick={onToggle}><L.Menu size={20} /></button>
+    {drawer && <div className="sb-scrim" onClick={() => setDrawer(false)} />}
     <aside className={`side ${drawer ? "open" : ""}`}>
       <div className="side-h">
         {LOGO ? <img className="sb-logo" src={LOGO} alt="Chef Lee" /> : <b className="brand sb-logo-t"><span className="logo">C</span><span className="sb-lbl">Chef Lee <span>HRIS</span></span></b>}
-        <button className="icon" title="Show or hide menu" onClick={() => { setFly(null); onToggle(); }}><L.Menu size={20} /></button>
+        <button className="icon" title="Show or hide menu" onClick={() => { setFly(null); onToggle(); }}>{drawer && window.innerWidth <= 860 ? <L.X size={20} /> : <L.Menu size={20} />}</button>
       </div>
       <div className="sq"><L.Search size={14} /><input placeholder="Search menu" value={nq} onChange={(e) => setNq(e.target.value)} /></div>
       <nav>{groups.map((g) => (
