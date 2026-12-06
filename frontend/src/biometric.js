@@ -1,51 +1,58 @@
 /* =====================================================================
-   Biometric integration layer  (no React in here — plain JS)
+   Biometric integration layer  (no React in here, plain JS)
 
-   The UI only ever sees ONE punch shape:
+   Punch shape used by the UI:
      { id, no, ts, device, src }
-       no     = the user ID registered on the scanner (matches Employee No. in the directory)
-       ts     = device local time as "YYYY-MM-DD HH:mm:ss"  (no timezone, same as the scanner shows)
-       device = scanner id/name, src = "device" | "file" | "manual" | "demo"
+       no  = user ID on the scanner (matches Employee No. in the directory)
+       ts  = device local time "YYYY-MM-DD HH:mm:ss"
+       src = "device" | "file" | "manual" | "demo"
 
-   To plug in a real scanner you only need ONE of these:
-     1. http adapter  -> your Laravel server exposes the 3 endpoints below (recommended)
-     2. file import   -> export from the scanner (USB / ZKAccess / ZKBio) and import in the UI
+   HOW PUNCHES ARE READ (per employee, per work day, in time order)
+     Split shift (default)   1 Morning in   2 Morning out   3 Afternoon in   4 Afternoon out   5 OT in   6 OT out
+     Straight shift          1 Shift in     2 Shift out     3 OT in          4 OT out
+     Shortcuts: split shift with only 2 punches = in + out (break is not paid);
+                split shift with 4 punches where the 3rd is at/after shift end = in, out, OT in, OT out.
 
-   Why a server? Browsers can't talk to a scanner directly (raw TCP on the LAN, CORS, https).
-   The usual setups are:
-     a) ADMS / "cloud server" mode: set the scanner's server address to your Laravel app. The device
-        POSTs punches to your server (ZKTeco: /iclock/cdata). You save them to a table.
-     b) Pull mode: Laravel connects to the scanner (ZKTeco default port 4370) with a PHP library
-        and saves the punches. Check which library supports your exact model.
-   Either way the frontend just reads from your server:
-
-     GET  {baseUrl}/devices                -> { devices: [{ id, name, branch, status, lastSeen }] }
-     GET  {baseUrl}/punches?since=CURSOR   -> { punches: [{ no, ts, device }], cursor, more }
-     POST {baseUrl}/sync                   -> optional: tell the server to pull from the scanner now
-     Auth: "Authorization: Bearer <token>" if a token is set. Allow this site's origin in CORS.
+   SCHEDULE: cfg holds the company default; employee.sched overrides it for one person:
+     { in1, out1, in2, out2, split, rest: [0-6] }   (split=false uses in1 = start, out2 = end)
    ===================================================================== */
 
 export const BIO_DEFAULTS = {
-  mode: "demo",       // "demo" | "http" | "file"
-  baseUrl: "", token: "", trigger: false, auto: 0, cursor: "",
+  mode: "demo", baseUrl: "", token: "", trigger: false, auto: 0, cursor: "",
   lastSync: "", lastMsg: "", lastOk: true,
-  schedIn: "08:00", schedOut: "17:00", grace: 10, breakMin: 60,
-  cutoff: "04:00",    // punches before this time belong to the previous work day (late-night closing)
+  // default schedule (employees can override it in Attendance > Schedules)
+  in1: "08:00", out1: "12:00", in2: "13:00", out2: "17:00", split: true, rest: [],
+  grace: 10,      // minutes of grace before "late"
+  breakMin: 60,   // unpaid break, only used by straight shifts (deducted after 5 hours)
+  otMin: 30,      // overtime shorter than this many minutes is ignored
+  cutoff: "04:00",
 };
+export const SCHED_KEYS = ["in1", "out1", "in2", "out2", "split", "rest"];
 
-/* ---------- time helpers (all local time, string based) ---------- */
+/* ---------- time helpers ---------- */
 export const pad = (n) => String(n).padStart(2, "0");
 export const ymd = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const stamp = (d = new Date()) => `${ymd(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 export const toDate = (ts) => new Date(String(ts).replace(" ", "T"));
 export const addDays = (date, n) => { const d = toDate(date + " 00:00:00"); d.setDate(d.getDate() + n); return ymd(d); };
-const hm = (s = "00:00") => { const [h, m] = String(s).split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+export const hm = (s = "00:00") => { const [h, m] = String(s).split(":").map(Number); return (h || 0) * 60 + (m || 0); };
 const tod = (ts) => { const d = toDate(ts); return d.getHours() * 60 + d.getMinutes(); };
-/** Scanner IDs are compared without leading zeros so "007" matches "7". */
 export const idk = (s) => String(s ?? "").trim().replace(/^0+(?=\d)/, "");
 export const workDate = (ts, cutoff = "04:00") => { const d = toDate(ts); if (tod(ts) < hm(cutoff)) d.setDate(d.getDate() - 1); return ymd(d); };
 
-/** Accepts ISO (with or without timezone) and M/D/YYYY h:mm[:ss] [AM|PM]. Returns "YYYY-MM-DD HH:mm:ss" or null. */
+/** The schedule that applies to one employee: company default, overridden by employee.sched. */
+export const schedFor = (cfg, e) => {
+  const base = {}; SCHED_KEYS.forEach((k) => { base[k] = cfg[k]; });
+  return { ...base, ...((e && e.sched) || {}) };
+};
+/** Scheduled paid minutes in one full day for a schedule. */
+export const schedMinutes = (s, cfg) => {
+  const a = hm(s.in1), b = hm(s.out1), c = hm(s.in2), d = hm(s.out2);
+  if (s.split !== false) return Math.max(0, b - a) + Math.max(0, d - c);
+  const span = Math.max(0, d - a);
+  return span > 300 ? Math.max(0, span - (+cfg.breakMin || 0)) : span;
+};
+
 export function normTs(v) {
   const s = String(v ?? "").trim();
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:?\d{2})?$/);
@@ -60,7 +67,7 @@ export function normTs(v) {
 }
 const punchId = (p) => `${idk(p.no)}|${p.ts}`;
 
-/* ---------- file import (ZKTeco .dat / .txt tab-separated, or any CSV) ---------- */
+/* ---------- file import ---------- */
 export function parsePunchFile(text, device = "file") {
   const punches = [], bad = [];
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -68,7 +75,7 @@ export function parsePunchFile(text, device = "file") {
   lines.forEach((line, i) => {
     const cells = (line.includes("\t") ? line.split("\t") : line.split(",")).map((c) => c.trim().replace(/^"|"$/g, ""));
     const hasTime = cells.slice(1).some((c) => normTs(c)) || normTs(`${cells[1]} ${cells[2]}`);
-    if (i === 0 && !hasTime) { // header row
+    if (i === 0 && !hasTime) {
       cols = {
         no: cells.findIndex((c) => /^(id|no|pin|user.?id|employee.*|badge.*)$/i.test(c)),
         ts: cells.findIndex((c) => /time|date/i.test(c)),
@@ -84,8 +91,7 @@ export function parsePunchFile(text, device = "file") {
   return { punches, bad };
 }
 
-/* ---------- merge (de-duplicates by ID + time) ---------- */
-export function mergePunches(logs, incoming, cap = 8000) { // cap keeps the localStorage demo small; remove once on a real DB
+export function mergePunches(logs, incoming, cap = 8000) {
   const seen = new Set(logs.map((l) => l.id || punchId(l)));
   const fresh = [];
   incoming.forEach((p) => { const id = punchId(p); if (!seen.has(id)) { seen.add(id); fresh.push({ ...p, id }); } });
@@ -93,7 +99,6 @@ export function mergePunches(logs, incoming, cap = 8000) { // cap keeps the loca
   return { logs: all.slice(0, cap), added: fresh.length };
 }
 
-/** Punch IDs in the logs that don't match any employee. */
 export function unknownIds(logs, employees) {
   const refs = new Set(employees.map((e) => idk(e.ref)).filter(Boolean));
   const m = new Map();
@@ -114,8 +119,10 @@ function demoPunches(employees, days = 3) {
     employees.forEach((e) => {
       if (!e.ref || e.status === "Separated") return;
       const h = hash(String(e.ref) + date);
-      if (h % 10 === 0) return; // pretend ~10% have no punch
-      [465 + (h % 40), 1020 + ((h >> 3) % 40)].forEach((m) => {
+      if (h % 10 === 0) return;
+      const t = [465 + (h % 40), 720 + ((h >> 2) % 8), 770 + ((h >> 4) % 20), 1020 + ((h >> 3) % 40)];
+      if (h % 7 === 0) t.push(t[3] + 5, t[3] + 65 + ((h >> 5) % 90)); // some staff work overtime
+      t.forEach((m) => {
         const ts = `${date} ${pad(Math.floor(m / 60))}:${pad(m % 60)}:${pad(h % 60)}`;
         if (ts <= now) out.push({ no: String(e.ref), ts, device: "demo-1", src: "demo" });
       });
@@ -152,7 +159,7 @@ export const adapters = {
     async pull({ cfg, since }) {
       if (cfg.trigger) await call(cfg, "/sync", { method: "POST" });
       let cursor = since || "", all = [];
-      for (let i = 0; i < 20; i++) { // follow pagination, max 20 pages per sync
+      for (let i = 0; i < 20; i++) {
         const r = await call(cfg, `/punches?since=${encodeURIComponent(cursor)}`);
         all.push(...(r.punches || [])); cursor = r.cursor ?? cursor;
         if (!r.more) break;
@@ -169,8 +176,20 @@ export const adapters = {
 };
 
 /* ---------- Daily Time Record ---------- */
+const ov = (a1, a2, b1, b2) => Math.max(0, Math.min(a2, b2) - Math.max(a1, b1)); // minutes two ranges share
+
+/**
+ * One row per employee per work day:
+ *  paid   = regular minutes inside the schedule (late and early-out are already left out)
+ *  late   = minutes late (morning, and coming back from break), only when past the grace period
+ *  under  = scheduled minutes not worked and not explained by lateness (early out, missing half day)
+ *  ot     = overtime minutes from the OT in/out pair (ignored if shorter than cfg.otMin)
+ *  sr     = scheduled paid minutes for that employee's day
+ *  complete = regular punches are all there (payroll only counts complete days)
+ *  p      = { in1, out1, in2, out2, otIn, otOut } timestamps for display
+ */
 export function dtr({ logs, employees, from, to, cfg, leaves = [], now = new Date() }) {
-  const sIn = hm(cfg.schedIn), sOut = hm(cfg.schedOut), grace = +cfg.grace || 0;
+  const grace = +cfg.grace || 0, brk = +cfg.breakMin || 0, otMin = +cfg.otMin || 0;
   const cur = workDate(stamp(now), cfg.cutoff);
   const nowMin = (now - toDate(cur + " 00:00:00")) / 60000;
   const by = new Map();
@@ -183,21 +202,44 @@ export function dtr({ logs, employees, from, to, cfg, leaves = [], now = new Dat
   const rows = [];
   employees.forEach((e) => {
     if (!e.ref || e.status === "Separated") return;
+    const s = schedFor(cfg, e), split = s.split !== false;
+    const a = hm(s.in1), b = hm(s.out1), c = hm(s.in2), d = hm(s.out2), sr = schedMinutes(s, cfg);
+    const ine = (x, w) => (x > w && x <= w + grace ? w : x); // arrival inside grace counts as on time
     dates.forEach((date) => {
+      const day = toDate(date + " 00:00:00"), m = (ts) => Math.round((toDate(ts) - day) / 60000);
       const raw = (by.get(idk(e.ref) + "|" + date) || []).sort();
       const t = raw.filter((x, i) => !i || toDate(x) - toDate(raw[i - 1]) > 60000); // ignore double scans within 1 minute
-      const r = { id: e.id + date, emp: e, date, in: t[0] || "", out: t.length > 1 ? t[t.length - 1] : "", n: t.length, worked: 0, late: 0, under: 0, status: "" };
-      if (!t.length) {
+      const n = t.length;
+      const r = { id: e.id + date, emp: e, date, t, n, p: { in1: "", out1: "", in2: "", out2: "", otIn: "", otOut: "" }, in: "", out: "", paid: 0, worked: 0, late: 0, under: 0, ot: 0, sr, complete: false, status: "" };
+      if (!n) {
         const away = leaves.some((l) => l.title === e.title && date >= l.due && date < addDays(l.due, +l.days || 1));
-        r.status = away ? "On leave" : date === cur && nowMin < sIn + grace ? "Not in yet" : "No punch";
-      } else r.status = t.length === 1 ? (date === cur ? "Working" : "Incomplete") : "Present";
-      if (r.in) { const late = tod(r.in) - sIn; if (late > grace) { r.late = late; if (r.status === "Present") r.status = "Late"; } }
-      if (r.out) {
-        let w = Math.round((toDate(r.out) - toDate(r.in)) / 60000);
-        if (w > 300) w -= +cfg.breakMin || 0;
-        r.worked = Math.max(0, w);
-        if (sOut > sIn && r.out.slice(0, 10) === date) { const u = sOut - tod(r.out); if (u > 0) r.under = u; }
+        const rest = (s.rest || []).includes(day.getDay());
+        r.status = away ? "On leave" : rest ? "Rest day" : date === cur && nowMin < a + grace ? "Not in yet" : "No punch";
+        rows.push(r); return;
       }
+      const p = t.map(m);
+      const rc = !split ? 2 : n === 2 ? 2 : n === 4 && p[2] >= d ? 2 : 4; // how many punches belong to the regular shift
+      const P = r.p; P.in1 = t[0];
+      if (rc === 4) { P.out1 = t[1] || ""; P.in2 = t[2] || ""; P.out2 = t[3] || ""; }
+      else if (n >= 2) { if (split && p[1] <= (b + c) / 2) P.out1 = t[1]; else P.out2 = t[1]; }
+      if (n >= rc + 1) P.otIn = t[rc];
+      if (n >= rc + 2) P.otOut = t[rc + 1];
+      r.in = P.in1; r.out = P.out2 || P.out1;
+      r.complete = n >= rc;
+      const late1 = p[0] - a > grace ? p[0] - a : 0;
+      if (r.complete) {
+        const p0 = ine(p[0], a);
+        if (rc === 4) {
+          const late2 = p[2] - c > grace ? p[2] - c : 0;
+          r.paid = ov(p0, p[1], a, b) + ov(ine(p[2], c), p[3], c, d); r.late = late1 + late2;
+        } else if (split) { r.paid = ov(p0, p[1], a, b) + ov(p0, p[1], c, d); r.late = late1; }
+        else { r.paid = ov(p0, p[1], a, d); if (r.paid > 300) r.paid -= brk; r.late = late1; }
+        r.under = Math.max(0, sr - r.paid - r.late);
+        if (P.otIn && P.otOut) { const o = m(P.otOut) - m(P.otIn); r.ot = o >= otMin ? o : 0; }
+      } else r.late = late1;
+      r.worked = r.paid;
+      if (r.complete && date === cur && nowMin < d) r.complete = false; // today's shift is still running
+      r.status = !r.complete ? (date === cur ? "Working" : "Incomplete") : r.late ? "Late" : "Present";
       rows.push(r);
     });
   });

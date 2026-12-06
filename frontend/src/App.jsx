@@ -1,23 +1,36 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import * as L from "lucide-react";
 import { CSS } from "./styles.js";
-import { EMP, DOCS, HIRED } from "./seed.js";
+import { HIRED } from "./seed.js";
 import { pickExtra } from "./hris-extras.jsx";
+import Sidebar, { slug } from "./Sidebar.jsx";
 import Attendance from "./Attendance.jsx";
-import { BIO_DEFAULTS, dtr, workDate, stamp, ymd, unknownIds } from "./biometric.js";
+import ScheduleMgmt from "./ScheduleMgmt.jsx";
+import Payroll from "./Payroll.jsx";
+import Dashboard, { DASH_CSS } from "./Dashboard.jsx";
+import Login, { LOGIN_CSS } from "./Login.jsx";
+import logo from "./logo.js";
+import { BIO_DEFAULTS, dtr, workDate, stamp, unknownIds } from "./biometric.js";
+import { apiEmployees, fromApi } from "./api.js";
+// shared helpers + the generic table page
+import { today, plus, EK, DEFAULT, sc, EMP_ROWS, CHECK_ROWS, Modal, download, toCSV } from "./EmployeeManagement/Common.jsx";
+import ModulePage from "./EmployeeManagement/ModulePage.jsx";
+// Employee Management pages (one file each)
+import EmployeeDirectory, { EMPLOYEE_FIELDS } from "./EmployeeManagement/EmployeeDirectory.jsx";
+import OtherEmploymentDocuments from "./EmployeeManagement/OtherEmploymentDocuments.jsx";
+import DocumentChecklist from "./EmployeeManagement/DocumentChecklist.jsx";
+import Birthdays from "./EmployeeManagement/Birthdays.jsx";
 
 /* Chef Lee HRIS — frontend demo (Vite + React + lucide-react). Data lives in localStorage; swap `useStore` for Laravel API calls. */
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 const ACTIONS = ["view", "create", "edit", "delete", "approve", "export", "import"];
-// local dates (toISOString is UTC and shows yesterday before 8 AM in the Philippines)
-const today = ymd();
-const plus = (d) => ymd(new Date(Date.now() + d * 864e5));
-const EK = "employee-management:employee-directory";
 // storage key -> [module id, sub id] used for navigation ("main" = module has no sub-page)
+// A page reload always returns to the login page: drop any session saved by older versions and any #/dashboard style hash
+try { localStorage.removeItem("cl:session"); localStorage.removeItem("cl:ephemeral"); if (/^#\/(dashboard|employee-portal)/.test(window.location.hash)) window.history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
 const dest = (k) => { const [m, s] = k.split(":"); return [m, s === "main" ? undefined : s]; };
 
-/* ---------- Sidebar (removed: 201 Files, Document Management, Missing Requirements, Employment Contracts,
-   Gov IDs, Onboarding, Training, Benefits, Document Tracking, Government Compliance -> now inside Employee Records) ---------- */
+/* ---------- Sidebar data (the sidebar itself is in Sidebar.jsx)
+   Removed: 201 Files, Document Management, Missing Requirements, Employment Contracts,
+   Gov IDs, Onboarding, Training, Benefits, Document Tracking, Government Compliance -> now inside Employee Records ---------- */
 const M = (label, icon, group, subs = [], extra = {}) => ({ id: slug(label), label, icon, group, subs, ...extra });
 const MODULES = [
   M("Dashboard", "LayoutDashboard", "Main Menu", [], { fixed: true }),
@@ -52,32 +65,6 @@ const MODULES = [
   M("System Settings", "Settings", "System", [], { adminOnly: true, fixed: true }),
 ];
 
-const DEPTS = ["ADMIN", "LKG", "FOH", "KITCHEN", "COMMISSARY", "MAINTENANCE", "UTILITY", "PART-TIME", "TRAINEE"];
-const BR = ["Chef Lee Main", "Chef Lee Jr."];
-const F = (key, label, type = "text", options) => ({ key, label, type, options });
-const EMP_STATUS = ["Active/Employed", "Trainee", "Separated"];
-const sc = (s) => ({ "Active/Employed": "Active", Trainee: "Pending", Separated: "Inactive", Submitted: "Completed", "Not Submitted": "Overdue", Incomplete: "Pending", Expired: "Overdue", Open: "Active", Closed: "Inactive", Rejected: "Overdue", Accepted: "Approved" }[s] || s);
-const STATUS = ["Active", "Pending", "Approved", "Completed", "Overdue", "Inactive"];
-const DEFAULT = [F("title", "Title"), F("ref", "Reference No."), F("owner", "Assigned To"), F("branch", "Branch", "select", BR), F("due", "Date", "date"), F("status", "Status", "select", STATUS), F("notes", "Notes", "textarea")];
-const DOCSTAT = ["Submitted", "Pending", "Incomplete", "Not Submitted", "Expired"];
-const PIPE = ["New Application", "Initial Screening", "For Interview", "Interview Completed", "For Assessment", "For Final Evaluation", "Accepted", "Rejected", "Withdrawn"];
-const SCHEMAS = {
-  "employee-management": [F("title", "Full Name"), F("ref", "Employee No. (Biometric ID)"), F("owner", "Position"), F("branch", "Branch", "select", BR), F("due", "Date Hired", "date"), F("status", "Status", "select", EMP_STATUS), F("notes", "Notes", "textarea"), { ...F("dept", "Department", "select", DEPTS), hidden: true }, { ...F("birth", "Birth Date", "date"), hidden: true }, { ...F("contact", "Contact No."), hidden: true }, { ...F("emergency", "Emergency Contact"), hidden: true }],
-  "leave-management": [F("title", "Employee"), F("ref", "Leave Type"), F("owner", "Approver"), F("branch", "Branch", "select", BR), F("due", "Start Date", "date"), F("days", "Days", "number"), F("status", "Status", "select", ["Pending", "Approved", "Rejected", "Completed"]), F("notes", "Reason", "textarea")],
-  "inventory": [F("title", "Item Name"), F("ref", "Category"), F("qty", "Current Stock", "number"), F("min", "Minimum", "number"), F("unit", "Unit"), F("branch", "Branch", "select", BR), F("due", "Date Added", "date"), F("status", "Status", "select", ["Active", "Inactive"]), F("notes", "Remarks", "textarea")],
-  "employee-records": [F("title", "Employee"), F("ref", "Requirement"), F("owner", "Handled By"), F("branch", "Branch", "select", BR), F("due", "Expiry / Due", "date"), F("status", "Status", "select", DOCSTAT), F("notes", "Notes", "textarea")],
-  "recruitment": [F("title", "Applicant / Vacancy"), F("ref", "Position"), F("owner", "Interviewer"), F("branch", "Branch", "select", BR), F("due", "Date / Deadline", "date"), F("status", "Stage / Status", "select", [...PIPE, "Open", "Closed", "On Hold"]), F("notes", "Notes / Qualifications", "textarea")],
-  "payroll-management": [F("title", "Employee"), F("ref", "Employee No."), F("rate", "Salary Rate", "number"), F("type", "Salary Type", "select", ["Daily", "Monthly"]), F("branch", "Branch", "select", BR), F("due", "Effective Date", "date"), F("status", "Status", "select", ["Active", "Inactive"])],
-  "meeting-minutes": [F("due", "Date", "date"), F("title", "What Was Discussed", "textarea")],
-  "visitor-log": [F("title", "Visitor"), F("ref", "Company"), F("owner", "Person to Visit"), F("branch", "Purpose"), F("due", "Date", "date"), F("tin", "Time In", "time"), F("tout", "Time Out", "time")],
-  "user-management": [F("title", "Name"), F("ref", "Email", "email"), F("owner", "Role", "select", ["Admin", "HR"]), F("status", "Status", "select", ["Active", "Inactive"])],
-};
-const schemaFor = (m, sub) => (m.id === "employee-management" && sub !== "employee-directory" ? SCHEMAS["employee-records"] : SCHEMAS[m.id]) || DEFAULT;
-
-const EMPR = EMP.map((l) => l);
-const TRAINEES = ["Abane, Sarah C."];
-const CHECK_ROWS = EMPR.map(([n, p, d, docs], i) => ({ id: "c" + i, title: n, owner: p, dept: d, docs: docs ? docs.split(",") : [] }));
-const EMP_ROWS = () => EMPR.map(([n, p, d], i) => ({ id: "s" + i, title: n, ref: "", owner: p, branch: "Chef Lee Main", due: HIRED[n] || "", status: TRAINEES.includes(n) ? "Trainee" : "Active/Employed", dept: d, birth: "" }));
 const INIT_DATA = () => ({
   [EK]: EMP_ROWS(), "employee-records:document-checklist": CHECK_ROWS,
   "leave-management:leave-applications": [{ id: "l1", title: "Sample Employee", ref: "Sick Leave", owner: "HR Manager", branch: "Chef Lee Jr.", due: plus(3), days: 1, status: "Pending" }],
@@ -85,7 +72,7 @@ const INIT_DATA = () => ({
   "bills-payments:main": [{ id: "b1", title: "Electricity bill", ref: "BILL-12", owner: "Admin", branch: "Chef Lee Main", due: plus(4), status: "Pending" }],
 });
 const DEFAULT_PERMS = Object.fromEntries(MODULES.filter((m) => !m.adminOnly).map((m) => [m.id, m.restricted ? [] : m.fixed ? ["view", "export"] : ["view", "create", "edit", "export", "import", "approve"]]));
-const INIT_USERS = [{ id: "u1", title: "Sarah Admin", ref: "admin@chef-lee.ph", owner: "Admin", status: "Active" }, { id: "u2", title: "Hana HR", ref: "hr@chef-lee.ph", owner: "HR", status: "Active" }];
+const INIT_USERS = [{ id: "u1", title: "Sarah Admin", ref: "admin@chef-lee.ph", owner: "Admin", status: "Active" }, { id: "u2", title: "Hana HR", ref: "hr@chef-lee.ph", owner: "HR", status: "Active" }, { id: "u3", title: "Chef Lee Assistant", ref: "chefleeaa@gmail.com", owner: "Admin", status: "Active", pw: "chefleeassist247!" }];
 
 function useStore(key, init) {
   const [v, setV] = useState(() => { try { const s = localStorage.getItem("cl:" + key); return s ? JSON.parse(s) : init; } catch { return init; } });
@@ -93,14 +80,114 @@ function useStore(key, init) {
   return [v, setV];
 }
 const Icon = ({ n, ...p }) => { const C = L[n] || L.Circle; return <C size={18} {...p} />; };
-const q2 = (c) => `"${String(c ?? "").replace(/"/g, '""')}"`;
-const toCSV = (rows, fs) => [fs.map((f) => f.label), ...rows.map((r) => fs.map((f) => r[f.key] ?? ""))].map((r) => r.map(q2).join(",")).join("\n");
-const parseCSV = (t) => t.trim().split(/\r?\n/).map((l) => (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).map((c) => c.replace(/,$/, "").replace(/^"|"$/g, "").replace(/""/g, '"')));
-const download = (name, text, type = "text/csv") => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); };
+
+/* ================== THEME (modern minimal: black + gold, matches the logo) ==================
+   Loaded after styles.js, so it only overrides colours, borders, radius and spacing.
+   Change the whole look from the variables at the top (--gold is the accent). */
+const THEME = `
+.cl{--gold:#C9A24A;--gold-d:#94731F;--red:#C9A24A;--ink:#111113;--mut:#77777c;--bd:#ECEBE6;--bg:#FAFAF8;--card:#FFFFFF;--soft:#F3F2EE;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+.cl.dark{--gold-d:#D8B65C;--ink:#F4F4F5;--mut:#9A9AA1;--bd:#26262B;--bg:#0E0E10;--card:#161619;--soft:#1E1E22}
+.cl .main,.cl .body,.cl .shell{background:var(--bg);color:var(--ink)}
+/* content always fills the space the sidebar leaves (grows when the sidebar collapses) */
+.cl .main{min-width:0;flex:1 1 0}
+.cl .body{width:100%;max-width:none;box-sizing:border-box}
+.cl .side{background:var(--card)!important;border-right:1px solid var(--bd)!important;box-shadow:none!important}
+.cl .top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;height:68px;min-height:68px;padding:0 24px!important;background:var(--bg)!important;border-bottom:1px solid var(--bd)!important;box-shadow:none!important}
+@media (max-width:860px){.cl .top{padding:0 14px!important;height:60px;min-height:60px}}
+.cl .top h1{margin:0;font-size:18px;font-weight:700;line-height:1;letter-spacing:-.01em;color:var(--ink)}
+.cl .top .icon{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;padding:0;flex:none}
+.cl .top .icon .dot{position:absolute;top:-4px;right:-4px}
+.cl .top .grow{flex:1}
+.cl .muted,.cl small{color:var(--mut)}
+.cl a{color:var(--gold-d)}
+
+/* cards, modals */
+.cl .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;box-shadow:none;color:var(--ink)}
+.cl .modal{border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.18)}
+.cl .scrim{background:rgba(10,10,10,.45);backdrop-filter:blur(2px)}
+.cl .greet h2{font-weight:700;letter-spacing:-.02em}
+.cl .card.empty{text-align:center}
+.cl .card.empty svg{color:var(--gold)}
+
+/* buttons */
+.cl .btn{background:var(--ink);color:var(--card);border:1px solid var(--ink);border-radius:10px;box-shadow:none;font-weight:600;transition:background .15s,border-color .15s,color .15s}
+.cl .btn:hover{background:var(--gold);border-color:var(--gold);color:#111}
+.cl .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--bd)}
+.cl .btn.ghost:hover{background:rgba(201,162,74,.12);border-color:var(--gold);color:var(--ink)}
+.cl .btn:disabled{opacity:.45;cursor:not-allowed}
+.cl .icon{color:var(--ink);border-radius:10px}
+.cl .icon:hover{background:var(--soft)}
+.cl .dot{background:var(--gold);color:#111}
+
+/* inputs */
+.cl input:not([type=checkbox]):not([type=radio]),.cl select,.cl textarea{background:var(--card);color:var(--ink);border:1px solid var(--bd);border-radius:10px;transition:border-color .15s,box-shadow .15s}
+.cl input:not([type=checkbox]):not([type=radio]):focus,.cl select:focus,.cl textarea:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,162,74,.2)}
+.cl input[type=checkbox]{accent-color:var(--gold)}
+.cl .search{background:var(--card);border:1px solid var(--bd);border-radius:10px}
+.cl .search:focus-within{border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,162,74,.2)}
+.cl .search input{border:0!important;background:transparent!important;box-shadow:none!important}
+.cl .sq input{border:0!important;background:transparent!important;box-shadow:none!important}
+.cl .sq{background:var(--soft)}
+
+/* tables */
+.cl .tbl table{border-collapse:collapse}
+.cl .tbl th{background:var(--card);color:var(--mut);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--bd)}
+.cl .tbl td{border-bottom:1px solid var(--bd)}
+.cl .tbl tbody tr:hover td{background:var(--soft)}
+.cl .tbl th{white-space:nowrap}
+.cl .tbl.check th.dc{white-space:normal;min-width:96px;text-align:center}
+/* Document Checklist: Name + Position stay pinned on the left while scrolling sideways, with solid backgrounds */
+.cl .tbl.check th:nth-child(1),.cl .tbl.check td:nth-child(1){position:sticky;left:0;z-index:4;width:230px;min-width:230px;max-width:230px;background:var(--card);overflow:hidden;text-overflow:ellipsis}
+.cl .tbl.check th:nth-child(2),.cl .tbl.check td:nth-child(2){position:sticky;left:230px;z-index:4;width:190px;min-width:190px;max-width:190px;background:var(--card);overflow:hidden;text-overflow:ellipsis;box-shadow:1px 0 0 var(--bd)}
+.cl .tbl.check tbody tr:hover td:nth-child(-n+2){background:var(--soft)}
+.cl .tbl .grp-r td{background:var(--soft);color:var(--gold-d);font-weight:600}
+.cl .pager{color:var(--mut)}
+.cl .tick{border:1px solid var(--bd);border-radius:6px;background:var(--card)}
+.cl .tick.y{background:var(--gold);border-color:var(--gold);color:#111}
+
+/* status badges */
+.cl .badge{border:0;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600}
+.cl .badge.Active{background:#111113;color:#fff}
+.cl .badge.Pending{background:#F6EFD9;color:#8A6A1E}
+.cl .badge.Approved,.cl .badge.Completed{background:#E4F3EA;color:#1D7A44}
+.cl .badge.Overdue{background:#FBE8E6;color:#B42318}
+.cl .badge.Inactive{background:var(--soft);color:var(--mut)}
+.cl.dark .badge.Active{background:#F4F4F5;color:#111}
+.cl.dark .badge.Pending{background:rgba(201,162,74,.18);color:#E3C363}
+.cl.dark .badge.Approved,.cl.dark .badge.Completed{background:rgba(52,168,100,.18);color:#6EDC9B}
+.cl.dark .badge.Overdue{background:rgba(217,45,32,.2);color:#FF8A80}
+
+/* dashboard (layout lives in Dashboard.jsx / DASH_CSS) */
+.cl .kpi{border-radius:12px;transition:background .15s}
+.cl .kpi.click:hover{background:var(--soft)}
+.cl .kpi b{font-size:30px;letter-spacing:-.02em}
+.cl .chip{background:rgba(201,162,74,.16);color:var(--gold-d);border-radius:10px}
+.cl .pill{background:var(--soft);color:var(--mut);border-radius:999px}
+.cl .av{background:rgba(201,162,74,.2);color:var(--ink)}
+.cl .al{background:var(--soft);border:0;border-left:3px solid var(--gold);border-radius:10px;color:var(--ink)}
+.cl .al.bad{border-left-color:#D92D20}
+.cl .al.rd{opacity:.55}
+.cl .li.click:hover,.cl .ch.click:hover{background:var(--soft)}
+.cl .bar>div{background:var(--soft);border-radius:999px;overflow:hidden}
+.cl .bar i{border-radius:999px}
+
+/* toast + errors */
+.cl .toast{background:var(--ink);color:var(--card);border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.2)}
+.cl .toast.bad{background:#B42318;color:#fff}
+.cl .err{background:#FBE8E6;color:#B42318;border-radius:10px}
+
+/* login */
+.cl .portal-l{background:#0E0E10;color:#F4F4F5}
+.cl .portal-l .brand{color:var(--gold)}
+.cl .portal-l h1{color:#fff;letter-spacing:-.02em}
+.cl .portal-l p,.cl .portal-l small{color:#A1A1A6}
+.cl .portal-r{background:var(--bg)}
+.cl .lcard{background:var(--card);border:1px solid var(--bd);border-radius:18px;box-shadow:0 10px 40px rgba(0,0,0,.06)}
+`;
 
 /* ================== APP ================== */
 export default function App() {
-  const [session, setSession] = useStore("session", null);
+  const [session, setSession] = useState(null); // memory only: reloading the page signs the user out
   const [theme, setTheme] = useStore("theme", "light");
   const [users, setUsers] = useStore("users", INIT_USERS);
   const [perms, setPerms] = useStore("perms", DEFAULT_PERMS);
@@ -108,37 +195,34 @@ export default function App() {
   const [audit, setAudit] = useStore("audit", []);
   const [read, setRead] = useStore("read", []);
   const [toast, setToast] = useState(null);
-  useEffect(() => { document.documentElement.style.colorScheme = theme; document.body.style.background = theme === "dark" ? "#18181b" : "#fff"; }, [theme]);
+  useEffect(() => { document.documentElement.style.colorScheme = theme; document.body.style.background = theme === "dark" ? "#0E0E10" : "#FAFAF8"; }, [theme]);
   // one-time migrations for data saved by older versions
   useEffect(() => { try { if (localStorage.getItem("cl:mig-v4")) return; localStorage.setItem("cl:mig-v4", "1");
     setData((d) => ({ ...INIT_DATA(), ...d, [EK]: (d[EK] || EMP_ROWS()).map((r) => ({ birth: "", ref: "", ...r })) })); } catch {} }, []);
   useEffect(() => { try { if (localStorage.getItem("cl:mig-v5")) return; localStorage.setItem("cl:mig-v5", "1");
     setData((d) => (d[EK] ? { ...d, [EK]: d[EK].map((r) => (r.due ? r : { ...r, due: HIRED[r.title] || "" })) } : d)); } catch {} }, []);
+  // one-time: add the assistant account for browsers that already have saved users
+  useEffect(() => { try { if (localStorage.getItem("cl:mig-v6")) return; localStorage.setItem("cl:mig-v6", "1");
+    setUsers((u) => (u.some((x) => x.ref.toLowerCase() === "chefleeaa@gmail.com") ? u : [...u, { id: "u3", title: "Chef Lee Assistant", ref: "chefleeaa@gmail.com", owner: "Admin", status: "Active", pw: "chefleeassist247!" }])); } catch {} }, []);
+  // Employee Directory lives in the database: load it once so every module (Attendance, Schedules, Payroll, ...) sees the same employees
+  useEffect(() => { apiEmployees.list().then((list) => setData((d) => ({ ...d, [EK]: list.map(fromApi) }))).catch(() => {}); }, []);
   const notify = (msg, bad) => { setToast({ msg, bad }); setTimeout(() => setToast(null), 2800); };
   const log = (action) => setAudit((a) => [{ at: new Date().toLocaleString(), who: session?.title || "System", action }, ...a].slice(0, 300));
+  const login = (u, remember) => {
+    const { pw, ...safe } = u; // never keep the password in the saved session
+    setSession(safe); setAudit((a) => [{ at: new Date().toLocaleString(), who: u.title, action: "User login" }, ...a]);
+    try { window.history.replaceState(null, "", window.location.pathname + (u.owner === "Employee" ? "#/employee-portal" : "#/dashboard")); } catch {}
+  };
+  const logout = () => { log("Logged out"); setSession(null); try { window.history.replaceState(null, "", window.location.pathname); } catch {} };
   const ctx = { session, users, setUsers, perms, setPerms, data, setData, audit, log, notify, read, setRead, theme, setTheme };
   return (
     <div className={`cl ${theme}`}>
       <style>{CSS}</style>
-      {session ? <Shell {...ctx} out={() => { log("Logged out"); setSession(null); }} /> : <Login users={users} onLogin={(u) => { setSession(u); setAudit((a) => [{ at: new Date().toLocaleString(), who: u.title, action: "User login" }, ...a]); }} />}
+      <style>{THEME}</style>
+      <style>{DASH_CSS}</style>
+      <style>{LOGIN_CSS}</style>
+      {session ? (session.owner === "Employee" ? <EmployeePortal {...ctx} out={logout} /> : <Shell {...ctx} out={logout} />) : <Login users={users} setUsers={setUsers} onLogin={login} />}
       {toast && <div className={`toast ${toast.bad ? "bad" : ""}`}>{toast.bad ? <L.AlertCircle size={16} /> : <L.CheckCircle2 size={16} />} {toast.msg}</div>}
-    </div>
-  );
-}
-
-function Login({ users, onLogin }) {
-  const [email, setEmail] = useState(""), [pw, setPw] = useState(""), [err, setErr] = useState("");
-  const submit = (e) => { e.preventDefault(); const u = users.find((x) => x.ref.toLowerCase() === email.trim().toLowerCase()); if (!u || pw !== "chef123") return setErr("Email or password is incorrect."); if (u.status !== "Active") return setErr("This account is inactive. Ask an Admin to reactivate it."); onLogin(u); };
-  return (
-    <div className="portal">
-      <section className="portal-l"><b className="brand">Chef Lee <span>셰프 리</span></b>
-        <div><h1>Employee portal</h1><p>Records, schedules, documents and daily admin work for Chef Lee Main and Chef Lee Jr. in one place.</p></div><small>Authorized employees only. Activity is logged.</small></section>
-      <section className="portal-r"><form className="lcard" onSubmit={submit}>
-        <h2>Sign in</h2><p className="muted">Demo: admin@chef-lee.ph or hr@chef-lee.ph, password chef123</p>
-        <label>Email<input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required autoFocus /></label>
-        <label>Password<input value={pw} onChange={(e) => setPw(e.target.value)} type="password" required /></label>
-        {err && <div className="err">{err}</div>}<button className="btn">Sign in</button>
-        <p className="muted small">Forgot your password? Ask an Admin to reset it.</p></form></section>
     </div>
   );
 }
@@ -147,19 +231,18 @@ function Login({ users, onLogin }) {
 function Shell(p) {
   const { session, perms, theme, setTheme, out } = p;
   const isAdmin = session.owner === "Admin";
-  const [nq, setNq] = useState("");
   const can = (id, a = "view") => isAdmin || (perms[id] || []).includes(a);
-  const visible = MODULES.filter((m) => (m.adminOnly ? isAdmin : can(m.id)) && m.label.toLowerCase().includes(nq.toLowerCase()));
+  const modules = MODULES.filter((m) => (m.adminOnly ? isAdmin : can(m.id)));
   const [active, setActive] = useState({ mod: "dashboard", sub: null });
   const [expanded, setExpanded] = useState(null), [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useStore("sidebar-collapsed", false);
   const toggle = () => (window.innerWidth <= 860 ? setDrawer(!drawer) : setCollapsed(!collapsed));
-  const groups = [...new Set(visible.map((m) => m.group))];
   const mod = MODULES.find((m) => m.id === active.mod);
   const allowed = mod && (mod.adminOnly ? isAdmin : can(mod.id));
-  const alerts = useAlerts(p.data);
+  const alerts = useAlerts(p.data, p.users);
   const unread = alerts.filter((a) => !p.read.includes(a.id)).length;
-  const click = (m) => { if (m.subs.length) setExpanded(expanded === m.id ? null : m.id); else { setActive({ mod: m.id, sub: null }); setDrawer(false); } };
+  // used by the Sidebar to open a page
+  const open = (id, sub, subLabel) => setActive({ mod: id, sub: sub || null, subLabel });
   // jump to any module / sub-page (used by clickable dashboard cards and alerts)
   const go = (id, sub) => {
     const m = MODULES.find((x) => x.id === id);
@@ -170,27 +253,14 @@ function Shell(p) {
     setDrawer(false);
   };
   const cn = (a) => can(mod.id, a);
-  const Extra = mod && pickExtra(mod.id === "employee-management" && active.sub === "birthdays" ? "employee-records" : mod.id, active.sub);
+  const Extra = mod && pickExtra(mod.id, active.sub);
+  const em = mod?.id === "employee-management";
   return (
     <div className={`shell ${collapsed ? "col" : ""}`}>
-      <aside className={`side ${drawer ? "open" : ""}`}>
-        <div className="side-h"><b className="brand"><span className="logo">C</span>Chef Lee <span>HRIS</span></b><button className="burger x" onClick={() => setDrawer(false)}><L.X size={18} /></button></div>
-        <div className="sq"><L.Search size={14} /><input placeholder="Search menu" value={nq} onChange={(e) => setNq(e.target.value)} /></div>
-        <nav>{groups.map((g) => <div key={g}><div className="grp">{g}</div>
-          {visible.filter((m) => m.group === g).map((m) => (
-            <div key={m.id}>
-              <button className={`nav ${active.mod === m.id ? "on" : ""}`} onClick={() => click(m)}>
-                <Icon n={m.icon} /><span>{m.label}</span>
-                {m.id === "notifications" && unread > 0 && <em className="dot">{unread}</em>}
-                {m.subs.length > 0 && <L.ChevronDown size={14} className={expanded === m.id ? "rot" : ""} />}
-              </button>
-              {expanded === m.id && <div className="subs">{m.subs.map((s) => <button key={s} className={`sub ${active.mod === m.id && active.sub === slug(s) ? "on" : ""}`} onClick={() => { setActive({ mod: m.id, sub: slug(s), subLabel: s }); setDrawer(false); }}>{s}</button>)}</div>}
-            </div>))}</div>)}</nav>
-        <div className="me card"><div className="av">{session.title[0]}</div><div><b>{session.title}</b><small>{session.owner} · {session.ref}</small></div>
-          <button className="icon" title="Log out" onClick={out}><L.LogOut size={16} /></button></div>
-      </aside>
+      <Sidebar modules={modules} active={active} expanded={expanded} setExpanded={setExpanded} collapsed={collapsed} drawer={drawer} setDrawer={setDrawer} onToggle={toggle}
+        onOpen={open} session={session} unread={unread} out={out} />
       <main className="main">
-        <header className="top"><button className="burger" title="Show or hide menu" onClick={toggle}><L.Menu size={20} /></button>
+        <header className="top">
           <h1>{active.subLabel || mod?.label}</h1><div className="grow" />
           <button className="icon" title="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={18} /> : <L.Moon size={18} />}</button>
           <button className="icon" title="Notifications" onClick={() => go("notifications")}><L.Bell size={18} />{unread > 0 && <em className="dot">{unread}</em>}</button></header>
@@ -202,9 +272,15 @@ function Shell(p) {
             : mod.id === "audit-logs" ? <Audit audit={p.audit} />
             : mod.id === "system-settings" ? <Settings {...p} />
             : mod.id === "hr-analytics" || mod.id === "reports" ? <Reports {...p} reportsOnly={mod.id === "reports"} />
-            : mod.id === "employee-management" && active.sub === "document-checklist" ? <Checklist {...p} can={cn} />
+            : em && active.sub === "document-checklist" ? <DocumentChecklist {...p} can={cn} />
+            : em && active.sub === "birthdays" ? <Birthdays {...p} mod={mod} sub={active.sub} can={cn} />
+            : mod.id === "company-forms" ? <FormsLibrary {...p} can={cn} />
             : mod.id === "attendance-management" ? <Attendance {...p} can={cn} />
+            : mod.id === "schedule-management" ? <ScheduleMgmt {...p} sub={active.sub || "work-schedules"} can={cn} />
+            : mod.id === "payroll-management" && (active.sub === "payroll-processing" || active.sub === "payslips") ? <Payroll {...p} sub={active.sub} can={cn} />
             : Extra ? <Extra {...p} mod={mod} sub={active.sub} can={cn} />
+            : em && active.sub === "employee-directory" ? <EmployeeDirectory key={mod.id + active.sub} {...p} mod={mod} can={cn} />
+            : em && active.sub === "other-employment-documents" ? <OtherEmploymentDocuments key={mod.id + active.sub} {...p} mod={mod} can={cn} />
             : <ModulePage key={mod.id + active.sub} {...p} mod={mod} sub={active.sub || "main"} can={cn} />}
         </div>
       </main>
@@ -212,9 +288,68 @@ function Shell(p) {
   );
 }
 
+/* ================== EMPLOYEE PORTAL (role: Employee) ================== */
+const LEAVE_TYPES = ["Vacation Leave", "Sick Leave", "Emergency Leave", "Others"];
+const EP_CSS = `
+.ep{min-height:100vh;background:var(--bg);color:var(--ink)}
+.ep-top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;height:64px;padding:0 24px;background:var(--bg);border-bottom:1px solid var(--bd)}
+.ep-top img{width:36px;height:36px;border-radius:50%;object-fit:contain;background:#fff;box-shadow:0 0 0 1px var(--bd)}
+.ep-top b{font-size:16px;letter-spacing:.02em}
+.ep-body{max-width:980px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:16px}
+.ep-body h2{margin:0;font-size:22px;letter-spacing:-.02em}
+.ep-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;padding:16px 18px}
+.ep-grid small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
+.ep-grid b{font-weight:600;word-break:break-word}
+.ep-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px 0}
+.ep-head h3{margin:0;font-size:15px}
+@media (max-width:600px){.ep-top{padding:0 14px}.ep-body{padding:16px 14px}}
+`;
+function EmployeePortal({ session, data, setData, theme, setTheme, out, log, notify }) {
+  const key = "leave-management:leave-applications", all = data[key] || [];
+  const mine = all.filter((l) => l.title === session.title);
+  const emp = (data[EK] || []).find((e) => e.title.trim().toLowerCase() === session.title.trim().toLowerCase());
+  const [req, setReq] = useState(null);
+  const submit = (e) => {
+    e.preventDefault(); if (!req.due) return notify("Choose a start date.", true);
+    setData({ ...data, [key]: [...all, { id: "l" + Date.now(), title: session.title, ref: req.ref, owner: "HR Manager", branch: emp?.branch || "Chef Lee Main", due: req.due, days: Math.max(1, +req.days || 1), status: "Pending", notes: req.notes || "" }] });
+    log(`Leave request filed by ${session.title}`); notify("Leave request submitted"); setReq(null);
+  };
+  const info = [["Email", session.ref], ["Role", "Employee"], ["Position", emp?.owner], ["Department", emp?.dept], ["Branch", emp?.branch], ["Date hired", emp?.due]];
+  return (
+    <div className="ep">
+      <style>{EP_CSS}</style>
+      <header className="ep-top">
+        {logo && <img src={logo} alt="" />}<b>Chef Lee · Employee Portal</b><div style={{ flex: 1 }} />
+        <button className="icon" title="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={18} /> : <L.Moon size={18} />}</button>
+        <button className="btn ghost" onClick={out}><L.LogOut size={15} /> Sign out</button>
+      </header>
+      <div className="ep-body">
+        <div><h2>Welcome, {session.title.split(/[ ,]+/).filter(Boolean)[0]}</h2><span className="muted">Your profile and leave requests</span></div>
+        <div className="card">
+          <div className="ep-head"><h3>My profile</h3></div>
+          <div className="ep-grid">{info.map(([k, v]) => <div key={k}><small className="muted">{k}</small><b>{v || "—"}</b></div>)}</div>
+          {!emp && <p className="muted" style={{ margin: 0, padding: "0 18px 16px", fontSize: 13 }}>No employee record is linked to your account yet. HR will link it after approval.</p>}
+        </div>
+        <div className="card tbl">
+          <div className="ep-head"><h3>My leave requests</h3><button className="btn" onClick={() => setReq({ ref: LEAVE_TYPES[0], due: today, days: 1, notes: "" })}><L.Plus size={15} /> Request leave</button></div>
+          <table><thead><tr><th>Type</th><th>Start</th><th>Days</th><th>Status</th></tr></thead><tbody>
+            {mine.map((l) => <tr key={l.id}><td>{l.ref}</td><td>{l.due}</td><td>{l.days}</td><td><span className={`badge ${sc(l.status)}`}>{l.status}</span></td></tr>)}
+            {!mine.length && <tr><td colSpan={4} className="muted pad">No leave requests yet.</td></tr>}</tbody></table>
+        </div>
+      </div>
+      {req && <Modal title="Request leave" close={() => setReq(null)}><form className="form" onSubmit={submit}>
+        <label>Leave type<select value={req.ref} onChange={(e) => setReq({ ...req, ref: e.target.value })}>{LEAVE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
+        <label>Start date<input type="date" value={req.due} onChange={(e) => setReq({ ...req, due: e.target.value })} /></label>
+        <label>Days<input type="number" min="1" value={req.days} onChange={(e) => setReq({ ...req, days: e.target.value })} /></label>
+        <label>Reason<textarea rows={3} value={req.notes} onChange={(e) => setReq({ ...req, notes: e.target.value })} /></label>
+        <button className="btn">Submit request</button></form></Modal>}
+    </div>
+  );
+}
+
 /* ================== DERIVED ================== */
 const allRows = (data) => Object.entries(data).flatMap(([k, v]) => (Array.isArray(v) ? v.map((r) => ({ ...r, _k: k })) : []));
-function useAlerts(data) {
+function useAlerts(data, users = []) {
   return useMemo(() => {
     const out = [], rows = allRows(data), now = new Date();
     rows.forEach((r) => {
@@ -229,189 +364,114 @@ function useAlerts(data) {
     if (logs.length) {
       const cfg = { ...BIO_DEFAULTS, ...(data["bio:config"] || {}) }, emps = data[EK] || [], wd = workDate(stamp(), cfg.cutoff);
       const leaves = (data["leave-management:leave-applications"] || []).filter((l) => l.status === "Approved");
-      const miss = dtr({ logs, employees: emps, from: wd, to: wd, cfg, leaves }).filter((r) => r.status === "No punch").length;
+      const miss = dtr({ logs, employees: emps, from: wd, to: wd, cfg, leaves, holidays: data["bio:holidays"] || [] }).filter((r) => r.status === "No punch").length;
       if (miss) out.push({ id: "att" + wd, t: `${miss} employees have no punch today`, lvl: "warn", to: ["attendance-management"] });
       const unk = unknownIds(logs, emps).length;
       if (unk) out.push({ id: "unk" + unk, t: `${unk} unrecognised biometric ID(s): assign them to employees`, lvl: "warn", to: ["attendance-management"] });
     }
+    users.filter((u) => u.status === "Pending").forEach((u) => out.push({ id: "ua" + u.id, t: `Account awaiting approval: ${u.title}`, lvl: "warn", to: ["user-management"] }));
     return out;
-  }, [data]);
+  }, [data, users]);
 }
 
-/* ================== DASHBOARD ================== */
+/* ================== DASHBOARD HELPERS (the Dashboard itself is in Dashboard.jsx) ================== */
 function Bars({ items, color = "var(--red)" }) {
   const max = Math.max(1, ...items.map((i) => i[1]));
   return <div className="bars">{items.length === 0 && <p className="muted">No data yet.</p>}{items.map(([k, v]) => <div key={k} className="bar"><span>{k}</span><div><i style={{ width: (v / max) * 100 + "%", background: color }} /></div><b>{v}</b></div>)}</div>;
 }
 const count = (arr, f) => Object.entries(arr.reduce((a, r) => { const k = f(r) || "—"; a[k] = (a[k] || 0) + 1; return a; }, {}));
-const initials = (n = "") => n.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
-function DashPanel({ title, count, to, go, children }) {
+/* ================== COMPANY FORMS (file library) ================== */
+// Reads every file inside src/assets/<Folder>/ when the app builds. Drop a file into a folder and it appears here, no code change.
+// (Vite 4 or older: replace  query: "?url", import: "default"  with  as: "url".)
+const FILES = import.meta.glob("./assets/*/**/*.{docx,doc,xlsx,xls,pdf,pptx,csv}", { eager: true, query: "?url", import: "default" });
+const nice = (f) => f.replace(/-/g, " ").split(" ").map((w) => (w.length <= 2 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(" ");
+const LIB = Object.entries(FILES).map(([path, url]) => {
+  const parts = path.replace("./assets/", "").split("/"), name = parts[parts.length - 1];
+  return { id: path, folder: parts[0], name, url, ext: name.split(".").pop().toLowerCase() };
+}).filter((f) => !f.name.startsWith("~$")) // hide Word/Excel temporary lock files
+  .sort((a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+const FOLDERS = [...new Set(LIB.map((f) => f.folder))];
+const FT = { pdf: ["FileText", "#dc2626"], docx: ["FileText", "#2563eb"], doc: ["FileText", "#2563eb"], xlsx: ["FileSpreadsheet", "#16a34a"], xls: ["FileSpreadsheet", "#16a34a"], csv: ["FileSpreadsheet", "#16a34a"], pptx: ["Presentation", "#ea580c"] };
+const VIEWABLE = ["pdf", "docx", "xlsx", "xls", "csv"];
+const clean = (h) => h.replace(/\son\w+="[^"]*"/gi, "").replace(/href="\s*javascript:[^"]*"/gi, 'href="#"');
+const FL_CSS = `
+.fl-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:14px}
+.fl-card{display:flex;align-items:center;gap:12px;padding:14px;text-align:left;font:inherit;color:inherit;cursor:pointer;width:100%}
+.fl-card.on{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
+.fl-card b{display:block}.fl-card small{display:block}
+.fl-ico{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;background:rgba(127,127,127,.14);flex:none}
+.fl-name{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.fl-name:hover{text-decoration:underline}
+.fl-bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.fl-doc{background:#fff;color:#111;padding:24px;border-radius:8px;max-height:65vh;overflow:auto;line-height:1.5}
+.fl-doc table{border-collapse:collapse;margin:8px 0}
+.fl-doc td,.fl-doc th{border:1px solid #d4d4d8;padding:4px 8px;vertical-align:top}
+.fl-doc img{max-width:100%}
+`;
+function FileViewer({ f, can, close, save }) {
+  const [st, setSt] = useState({ kind: "loading" }), [tab, setTab] = useState(0);
+  useEffect(() => {
+    let off = false; const done = (x) => { if (!off) setSt(x); };
+    (async () => {
+      try {
+        if (f.ext === "pdf") return done({ kind: "pdf" });
+        if (!VIEWABLE.includes(f.ext)) return done({ kind: "none" });
+        const r = await fetch(f.url); if (!r.ok) throw new Error("File not found (" + r.status + ")");
+        const buf = await r.arrayBuffer();
+        if (f.ext === "docx") { const m = await import("mammoth"); const res = await (m.default || m).convertToHtml({ arrayBuffer: buf }); return done({ kind: "doc", html: clean(res.value) }); }
+        const X = await import("xlsx"), wb = X.read(buf, { type: "array" });
+        done({ kind: "sheet", sheets: wb.SheetNames.map((n) => ({ name: n, html: clean((X.utils.sheet_to_html(wb.Sheets[n]).match(/<table[\s\S]*<\/table>/) || [""])[0]) })) });
+      } catch (e) { done({ kind: "error", msg: e.message }); }
+    })();
+    return () => { off = true; };
+  }, [f.url]);
   return (
-    <div className="card">
-      <div className="ch click" onClick={() => go(...to)}>
-        <h3>{title} <span className="badge Overdue">{count}</span></h3>
-        <span className="muted">View all <L.ChevronRight size={13} /></span>
-      </div>
-      {children}
-    </div>
-  );
+    <Modal title={f.name} close={close} wide>
+      <div className="fl-bar">
+        <button className="btn ghost" onClick={() => window.open(f.url, "_blank")}><L.ExternalLink size={15} /> Open in new tab</button>
+        {can("export") && <button className="btn" onClick={() => save(f)}><L.Download size={15} /> Download</button>}</div>
+      {st.kind === "loading" && <p className="muted">Opening file…</p>}
+      {st.kind === "pdf" && <iframe title={f.name} src={f.url} style={{ width: "100%", height: "68vh", border: 0, borderRadius: 8 }} />}
+      {st.kind === "doc" && <div className="fl-doc" dangerouslySetInnerHTML={{ __html: st.html || "<p>This document has no readable text.</p>" }} />}
+      {st.kind === "sheet" && <>
+        {st.sheets.length > 1 && <div className="fl-bar">{st.sheets.map((sh, i) => <button key={sh.name} className={`btn ${i === tab ? "" : "ghost"}`} onClick={() => setTab(i)}>{sh.name}</button>)}</div>}
+        <div className="fl-doc" dangerouslySetInnerHTML={{ __html: st.sheets[tab]?.html || "<p>This sheet is empty.</p>" }} /></>}
+      {st.kind === "none" && <p className="muted">Preview isn't available for .{f.ext} files. Use Download or Open in new tab.</p>}
+      {st.kind === "error" && <p className="muted">Couldn't build a preview ({st.msg}). If it mentions mammoth or xlsx, run <b>npm i mammoth xlsx</b> and restart. You can still use Download.</p>}
+      {(st.kind === "doc" || st.kind === "sheet") && <p className="muted">Simplified preview. Download the file for the exact layout.</p>}
+    </Modal>);
 }
-function DashRow({ title, sub, right, to, go }) {
-  return (
-    <div className="li click" onClick={() => go(...to)}>
-      <span className="av sm">{initials(title)}</span>
-      <div><b>{title}</b><small className="muted">{sub}</small></div>
-      {right && <span className="pill">{right}</span>}
-    </div>
-  );
-}
-
-function Dashboard({ data, alerts, session, go }) {
-  const emps = data[EK] || [];
-  const leaves = (data["leave-management:leave-applications"] || []).filter((l) => l.status === "Pending");
-  const stock = (data["inventory:main"] || []).filter((r) => Number(r.qty) <= Number(r.min));
-  const bills = (data["bills-payments:main"] || []).filter((r) => r.due <= plus(7) && r.status !== "Completed");
-  const present = new Set((data["bio:logs"] || []).filter((l) => l.ts.slice(0, 10) === today).map((l) => l.no)).size;
-  const hr = new Date().getHours(), hello = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
-
-  const urgent = alerts.filter((a) => a.lvl === "bad");
-  const top = [...urgent, ...alerts.filter((a) => a.lvl !== "bad")].slice(0, 6);
-
-  const kpis = [
-    ["Employees", emps.length, "Users", `${emps.filter((e) => e.status === "Active/Employed").length} active`, ["employee-management", "employee-directory"]],
-    ["Punched in today", present, "CalendarCheck", "from biometric logs", ["attendance-management"]],
-    ["Pending leave", leaves.length, "Plane", "awaiting approval", ["leave-management", "leave-applications"]],
-    ["Alerts", alerts.length, "Bell", `${urgent.length} urgent`, ["notifications"]],
-  ];
-
-  const nothing = !top.length && !leaves.length && !stock.length && !bills.length;
-
+function FormsLibrary({ can, log }) {
+  const [folder, setFolder] = useState(""), [type, setType] = useState(""), [q, setQ] = useState(""), [view, setView] = useState(null);
+  const list = LIB.filter((f) => (!folder || f.folder === folder) && (!type || f.ext === type) && f.name.toLowerCase().includes(q.toLowerCase()));
+  const types = [...new Set(LIB.map((f) => f.ext))].sort();
+  const save = (f) => { const a = document.createElement("a"); a.href = f.url; a.download = f.name; a.click(); log(`Downloaded ${f.name}`); };
+  const open = (f) => { setView(f); log(`Viewed ${f.name}`); };
+  const mix = (fs) => Object.entries(fs.reduce((a, f) => ({ ...a, [f.ext]: (a[f.ext] || 0) + 1 }), {})).map(([e, n]) => `${n} ${e.toUpperCase()}`).join(" · ");
+  const cards = [["", "All files", LIB], ...FOLDERS.map((f) => [f, nice(f), LIB.filter((x) => x.folder === f)])];
   return (<>
-    <div className="greet"><h2>{hello}, {session.title.split(" ")[0]}</h2>
-      <span className="muted">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span></div>
-
-    <div className="card kpis">
-      {kpis.map(([l, v, i, sub, to]) => (
-        <div key={l} className="kpi click" role="button" tabIndex={0} onClick={() => go(...to)} onKeyDown={(e) => e.key === "Enter" && go(...to)}>
-          <div className="kl"><span className="chip"><Icon n={i} size={16} /></span>{l}</div>
-          <b>{v}</b><span className="pill">{sub}</span>
-        </div>))}
-    </div>
-
-    {nothing && <div className="card empty"><L.CheckCircle2 size={28} /><h3>All clear</h3><p>Nothing needs your attention right now.</p></div>}
-
-    <div className="dgrid">
-      {top.length > 0 && (
-        <DashPanel title="Needs attention" count={alerts.length} to={["notifications"]} go={go}>
-          {top.map((a) => <p key={a.id} className={`al ${a.lvl} click`} onClick={() => go(...(a.to || ["notifications"]))}>{a.t}</p>)}
-        </DashPanel>)}
-      {leaves.length > 0 && (
-        <DashPanel title="Leave to approve" count={leaves.length} to={["leave-management", "leave-applications"]} go={go}>
-          {leaves.slice(0, 4).map((l) => <DashRow key={l.id} go={go} title={l.title} sub={`${l.ref} · ${l.days || 1} day(s)`} right={l.due} to={["leave-management", "leave-applications"]} />)}
-        </DashPanel>)}
-    </div>
-
-    <div className="dgrid b">
-      {stock.length > 0 && (
-        <DashPanel title="Low stock" count={stock.length} to={["inventory"]} go={go}>
-          {stock.slice(0, 4).map((r) => <DashRow key={r.id} go={go} title={r.title} sub={r.branch} right={`${r.qty}/${r.min} ${r.unit || ""}`} to={["inventory"]} />)}
-        </DashPanel>)}
-      {bills.length > 0 && (
-        <DashPanel title="Bills due this week" count={bills.length} to={["bills-payments"]} go={go}>
-          {bills.slice(0, 4).map((r) => <DashRow key={r.id} go={go} title={r.title} sub={r.ref || r.branch} right={r.due} to={["bills-payments"]} />)}
-        </DashPanel>)}
-    </div>
-  </>);
-}
-
-const arrange = (rows, { k, d }, order) => {
-  const a = [...rows];
-  if (k) return a.sort((x, y) => String(x[k] ?? "").localeCompare(String(y[k] ?? ""), undefined, { numeric: true }) * d);
-  if (order === "dept") return a.sort((x, y) => DEPTS.indexOf(x.dept) - DEPTS.indexOf(y.dept) || String(x.title).localeCompare(String(y.title)));
-  return a;
-};
-function DeptControls({ dept, setDept, order, setOrder }) {
-  return <><select value={dept} onChange={(e) => setDept(e.target.value)}><option value="">All departments</option>{DEPTS.map((d) => <option key={d}>{d}</option>)}</select>
-    <select value={order} onChange={(e) => setOrder(e.target.value)}><option value="entry">Data entry order</option><option value="dept">By department (A–Z)</option></select></>;
-}
-function Checklist({ data, setData, can, log }) {
-  const key = "employee-records:document-checklist", rows = data[key] ?? CHECK_ROWS;
-  const [q, setQ] = useState(""), [dept, setDept] = useState(""), [order, setOrder] = useState("entry");
-  const list = arrange(rows.filter((r) => (!dept || r.dept === dept) && r.title.toLowerCase().includes(q.toLowerCase())), { k: null, d: 1 }, order);
-  const toggle = (r, id) => { if (!can("edit")) return; const docs = r.docs.includes(id) ? r.docs.filter((x) => x !== id) : [...r.docs, id]; setData({ ...data, [key]: rows.map((x) => (x.id === r.id ? { ...x, docs } : x)) }); log(`Checklist ${id} updated for ${r.title}`); };
-  const exp = () => download("document-checklist.csv", [["Name", "Department", "Position", ...DOCS.map((d) => d[1])], ...list.map((r) => [r.title, r.dept, r.owner, ...DOCS.map((d) => (r.docs.includes(d[0]) ? "Yes" : ""))])].map((r) => r.map(q2).join(",")).join("\n"));
-  return (<>
-    <div className="bar-t"><div className="search"><L.Search size={15} /><input placeholder="Search employee" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      <DeptControls dept={dept} setDept={setDept} order={order} setOrder={setOrder} /><div className="grow" />
-      {can("export") && <button className="btn ghost" onClick={exp}><L.Download size={15} /> Export CSV</button>}</div>
-    <div className="card tbl check"><table><thead><tr><th>Name</th><th>Position</th>{DOCS.map(([id, l]) => <th key={id} className="dc">{l}</th>)}<th>Done</th></tr></thead><tbody>
-      {list.map((r, i) => <React.Fragment key={r.id}>
-        {order === "dept" && r.dept !== list[i - 1]?.dept && <tr className="grp-r"><td colSpan={DOCS.length + 3}>{r.dept}</td></tr>}
-        <tr><td>{r.title}</td><td className="muted">{r.owner}</td>
-          {DOCS.map(([id]) => <td key={id} className="dc"><button className={`tick ${r.docs.includes(id) ? "y" : ""}`} onClick={() => toggle(r, id)} title={can("edit") ? "Click to toggle" : "View only"}>{r.docs.includes(id) && <L.Check size={13} />}</button></td>)}
-          <td><span className={`badge ${r.docs.length === DOCS.length ? "Completed" : r.docs.length ? "Pending" : "Overdue"}`}>{r.docs.length}/{DOCS.length}</span></td></tr></React.Fragment>)}
-      {!list.length && <tr><td colSpan={DOCS.length + 3} className="muted pad">No employees match.</td></tr>}</tbody></table></div>
-    <p className="muted">Click a box to mark a document as received. Red 0/16 means nothing is on file yet.</p></>);
-}
-
-/* ================== GENERIC MODULE PAGE ================== */
-function ModulePage({ mod, sub, data, setData, can, log, notify }) {
-  const key = `${mod.id}:${sub}`, fs = schemaFor(mod, sub);
-  const rows = data[key] || [];
-  const [q, setQ] = useState(""), [st, setSt] = useState(""), [sort, setSort] = useState({ k: null, d: 1 }), [pg, setPg] = useState(0), [dept, setDept] = useState(""), [order, setOrder] = useState("entry"), [per, setPer] = useState(10);
-  const [edit, setEdit] = useState(null), [del, setDel] = useState(null), [imp, setImp] = useState(null);
-  const fileRef = useRef();
-  const save = (next, msg) => { setData({ ...data, [key]: next }); log(`${msg} (${mod.label}/${sub})`); notify(msg); };
-  const hasDept = rows.some((r) => r.dept), hasSt = fs.some((f) => f.key === "status");
-  const list = arrange(rows.filter((r) => (!st || r.status === st) && (!dept || r.dept === dept) && JSON.stringify(r).toLowerCase().includes(q.toLowerCase())), sort, order);
-  const pages = Math.ceil(list.length / per) || 1, view = list.slice(pg * per, pg * per + per);
-  const firstKey = fs[0].key;
-  const submit = (e) => { e.preventDefault(); const r = edit; if (!String(r[firstKey] ?? "").trim()) return notify("The first field is required.", true);
-    if (r.id) save(rows.map((x) => (x.id === r.id ? r : x)), "Record updated"); else save([...rows, { ...r, id: "r" + Date.now() }], "Record added"); setEdit(null); };
-  const dupKey = fs.find((f) => f.key === "ref") ? "ref" : "title";
-  const onFile = async (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-    if (!/\.csv$/i.test(f.name)) return notify("Use a .csv file. Excel users: save as CSV first.", true);
-    const body = parseCSV(await f.text()).slice(1).filter((r) => r.some(Boolean));
-    const recs = body.map((r) => Object.fromEntries(fs.map((x, i) => [x.key, r[i] ?? ""])));
-    const seen = new Set(rows.map((r) => String(r[dupKey] ?? "").toLowerCase()));
-    setImp(recs.map((r) => ({ ...r, _err: !r[firstKey] ? "Missing required field" : r[dupKey] && seen.has(String(r[dupKey]).toLowerCase()) ? "Duplicate" : "" }))); };
-  const th = (f) => <th key={f.key} onClick={() => setSort({ k: f.key, d: sort.k === f.key ? -sort.d : 1 })} title="Click to sort A–Z / Z–A">{f.label}{sort.k === f.key && (sort.d > 0 ? " ▲" : " ▼")}</th>;
-  const cols = fs.filter((f) => f.type !== "textarea" && !f.hidden);
-  const meet = mod.id === "meeting-minutes";
-  return (<>
+    <style>{FL_CSS}</style>
+    <div className="fl-cards">{cards.map(([id, label, fs]) => (
+      <button key={id || "all"} className={`card fl-card click ${folder === id ? "on" : ""}`} onClick={() => setFolder(id)}>
+        <span className="fl-ico">{id ? (folder === id ? <L.FolderOpen size={20} /> : <L.Folder size={20} />) : <L.Files size={20} />}</span>
+        <span><b>{label}</b><small className="muted">{fs.length} file{fs.length === 1 ? "" : "s"}</small><small className="muted">{mix(fs)}</small></span></button>))}</div>
     <div className="bar-t">
-      <div className="search"><L.Search size={15} /><input placeholder="Search records" value={q} onChange={(e) => { setQ(e.target.value); setPg(0); }} /></div>
-      {hasSt && <select value={st} onChange={(e) => { setSt(e.target.value); setPg(0); }}><option value="">All statuses</option>{(fs.find((f) => f.key === "status")?.options || STATUS).map((s) => <option key={s}>{s}</option>)}</select>}
-      {hasDept && <DeptControls dept={dept} setDept={(v) => { setDept(v); setPg(0); }} order={order} setOrder={(v) => { setOrder(v); setSort({ k: null, d: 1 }); setPg(0); }} />}
-      <div className="grow" />
-      {can("import") && !meet && <button className="btn ghost" onClick={() => fileRef.current.click()}><L.Upload size={15} /> Import CSV</button>}
-      {can("export") && <button className="btn ghost" onClick={() => { download(`${key}.csv`, toCSV(list, key === EK ? cols : fs)); log(`Exported ${key}`); }}><L.Download size={15} /> Export CSV</button>}
-      {can("create") && <button className="btn" onClick={() => setEdit({ status: fs.find((f) => f.key === "status")?.options?.[0] || "Pending", branch: fs.find((f) => f.key === "branch")?.options ? "Chef Lee Main" : "", due: today })}><L.Plus size={15} /> Add record</button>}
-      <input ref={fileRef} type="file" accept=".csv" hidden onChange={onFile} />
-    </div>
-    <div className="card tbl"><table><thead><tr>{cols.map(th)}<th>Actions</th></tr></thead><tbody>
-      {view.map((r, i) => <React.Fragment key={r.id}>{hasDept && !sort.k && order === "dept" && r.dept !== view[i - 1]?.dept && <tr className="grp-r"><td colSpan={cols.length + 1}>{r.dept || "No department"}</td></tr>}
-        <tr>{cols.map((f) => <td key={f.key} style={f.key === "title" && meet ? { whiteSpace: "normal", maxWidth: 420 } : null}>{f.key === "status" ? (r.status ? <span className={`badge ${sc(r.status)}`}>{r.status}</span> : null) : f.key === "title" && meet ? String(r.title).slice(0, 120) + (r.title.length > 120 ? "…" : "") : r[f.key]}</td>)}
-        <td className="act">{can("edit") && <button className="icon" title="Edit" onClick={() => setEdit(r)}><L.Pencil size={15} /></button>}
-          {can("approve") && hasSt && r.status === "Pending" && <button className="icon" title="Approve" onClick={() => save(rows.map((x) => (x.id === r.id ? { ...x, status: "Approved" } : x)), "Record approved")}><L.Check size={15} /></button>}
-          {can("delete") && <button className="icon" title="Delete" onClick={() => setDel(r)}><L.Trash2 size={15} /></button>}</td></tr></React.Fragment>)}
-      {view.length === 0 && <tr><td colSpan={cols.length + 1} className="muted pad">No records found. {can("create") ? "Add a record to get started." : ""}</td></tr>}
-    </tbody></table></div>
-    <div className="pager"><span className="muted">{list.length} records</span><select className="per" value={per} onChange={(e) => { setPer(+e.target.value); setPg(0); }}><option value={10}>10 / page</option><option value={25}>25 / page</option><option value={9999}>Show all</option></select><button className="icon" disabled={pg === 0} onClick={() => setPg(pg - 1)}><L.ChevronLeft size={16} /></button><span>{pg + 1} / {pages}</span><button className="icon" disabled={pg + 1 >= pages} onClick={() => setPg(pg + 1)}><L.ChevronRight size={16} /></button></div>
-    {edit && <Modal title={edit.id ? "Edit record" : "Add record"} close={() => setEdit(null)}><form onSubmit={submit} className="form">
-      {fs.map((f) => <label key={f.key}>{f.label}{f.type === "select" ? <select value={edit[f.key] || ""} onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })}>{f.options.map((o) => <option key={o}>{o}</option>)}</select>
-        : f.type === "textarea" ? <textarea rows={meet ? 8 : 3} value={edit[f.key] || ""} onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })} />
-        : <input type={f.type} value={edit[f.key] ?? ""} onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })} />}</label>)}
-      <button className="btn">Save record</button></form></Modal>}
-    {del && <Modal title="Delete record?" close={() => setDel(null)}><p>"{String(del.title).slice(0, 60)}" will be permanently removed.</p><div className="row"><button className="btn ghost" onClick={() => setDel(null)}>Cancel</button><button className="btn" onClick={() => { save(rows.filter((x) => x.id !== del.id), "Record deleted"); setDel(null); }}>Delete</button></div></Modal>}
-    {imp && <Modal title="Import preview" close={() => setImp(null)} wide><p className="muted">Columns are matched by position to: {fs.map((f) => f.label).join(", ")}.</p>
-      <div className="tbl small"><table><thead><tr>{cols.map((f) => <th key={f.key}>{f.label}</th>)}<th>Check</th></tr></thead><tbody>{imp.slice(0, 10).map((r, i) => <tr key={i}>{cols.map((f) => <td key={f.key}>{r[f.key]}</td>)}<td>{r._err ? <span className="badge Overdue">{r._err}</span> : <span className="badge Approved">OK</span>}</td></tr>)}</tbody></table></div>
-      <p>{imp.filter((r) => !r._err).length} valid · {imp.filter((r) => r._err).length} skipped</p>
-      <div className="row"><button className="btn ghost" onClick={() => setImp(null)}>Cancel</button><button className="btn" onClick={() => { const ok = imp.filter((r) => !r._err).map(({ _err, ...r }, i) => ({ ...r, id: "i" + Date.now() + i })); save([...rows, ...ok], `Imported ${ok.length} records`); setImp(null); }}>Confirm import</button></div></Modal>}
+      <div className="search"><L.Search size={15} /><input placeholder="Search files" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <select value={folder} onChange={(e) => setFolder(e.target.value)}><option value="">All folders ({LIB.length})</option>{FOLDERS.map((f) => <option key={f} value={f}>{nice(f)} ({LIB.filter((x) => x.folder === f).length})</option>)}</select>
+      <select value={type} onChange={(e) => setType(e.target.value)}><option value="">All file types</option>{types.map((t) => <option key={t} value={t}>{t.toUpperCase()}</option>)}</select>
+      <div className="grow" /><span className="muted">{list.length} files</span></div>
+    <div className="card tbl"><table><thead><tr><th>File</th><th>Type</th><th>Folder</th><th>Actions</th></tr></thead><tbody>
+      {list.map((f, i) => { const [ic, col] = FT[f.ext] || ["File", "var(--mut)"]; return <React.Fragment key={f.id}>
+        {!folder && f.folder !== list[i - 1]?.folder && <tr className="grp-r"><td colSpan={4}>{nice(f.folder)}</td></tr>}
+        <tr><td><span style={{ color: col, marginRight: 8, verticalAlign: "middle" }}><Icon n={ic} size={16} /></span><button className="fl-name" onClick={() => open(f)}>{f.name.replace(/\.[^.]+$/, "")}</button></td><td>{f.ext.toUpperCase()}</td><td className="muted">{nice(f.folder)}</td>
+          <td className="act"><button className="icon" title="View" onClick={() => open(f)}><L.Eye size={15} /></button>
+            <button className="icon" title="Open in new tab" onClick={() => window.open(f.url, "_blank")}><L.ExternalLink size={15} /></button>
+            {can("export") && <button className="icon" title="Download" onClick={() => save(f)}><L.Download size={15} /></button>}</td></tr></React.Fragment>; })}
+      {!list.length && <tr><td colSpan={4} className="muted pad">{LIB.length ? "No files match." : "No files found. Put files in folders like src/assets/Company-Forms/ and restart the dev server."}</td></tr>}</tbody></table></div>
+    {view && <FileViewer f={view} can={can} close={() => setView(null)} save={save} />}
   </>);
 }
-const Modal = ({ title, close, children, wide }) => <div className="scrim" onClick={close}><div className={`modal card ${wide ? "wide" : ""}`} onClick={(e) => e.stopPropagation()}><div className="mh"><h3>{title}</h3><button className="icon" onClick={close}><L.X size={16} /></button></div>{children}</div></div>;
 
 /* ================== SPECIAL PAGES ================== */
 function Notifs({ alerts, read, setRead, go }) {
@@ -433,14 +493,14 @@ function Settings({ theme, setTheme, notify }) {
   return <div className="card form"><h3>Company information</h3>
     <label>Company name<input value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} /></label>
     <label>Branches<input value={c.branches} onChange={(e) => setC({ ...c, branches: e.target.value })} /></label>
-    <p className="muted">Biometric scanner and work schedule are set in Attendance Management → Devices & sync.</p>
+    <p className="muted">Biometric scanner and work schedule are set in Attendance Management → Devices & sync, and per employee in Schedule Management.</p>
     <label>Theme<select value={theme} onChange={(e) => { setTheme(e.target.value); notify("Theme saved"); }}><option>light</option><option>dark</option></select></label></div>;
 }
 function Reports({ data, reportsOnly }) {
   const all = allRows(data).filter((r) => !r._k.includes("drive") && !r._k.startsWith("bio:"));
   const keys = Object.keys(data).filter((k) => Array.isArray(data[k]) && data[k].length && !k.includes("drive") && !k.startsWith("bio:"));
   const [from, setFrom] = useState(""), [to, setTo] = useState("");
-  const gen = (k) => { const rows = data[k].filter((r) => (!from || (r.due || r.date || "") >= from) && (!to || (r.due || r.date || "") <= to)); download(`report-${k}.csv`, toCSV(rows, k === EK ? SCHEMAS["employee-management"].filter((f) => !f.hidden && f.type !== "textarea") : DEFAULT)); };
+  const gen = (k) => { const rows = data[k].filter((r) => (!from || (r.due || r.date || "") >= from) && (!to || (r.due || r.date || "") <= to)); download(`report-${k}.csv`, toCSV(rows, k === EK ? EMPLOYEE_FIELDS.filter((f) => !f.hidden && f.type !== "textarea") : DEFAULT)); };
   const emps = data[EK] || [];
   return (<>
     {!reportsOnly && <><div className="grid2"><div className="card"><h3>Employees by department</h3><Bars items={count(emps, (r) => r.dept)} /></div><div className="card"><h3>Employees by branch</h3><Bars items={count(emps, (r) => r.branch)} color="var(--ink)" /></div></div>
