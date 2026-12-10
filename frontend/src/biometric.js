@@ -40,10 +40,18 @@ const tod = (ts) => { const d = toDate(ts); return d.getHours() * 60 + d.getMinu
 export const idk = (s) => String(s ?? "").trim().replace(/^0+(?=\d)/, "");
 export const workDate = (ts, cutoff = "04:00") => { const d = toDate(ts); if (tod(ts) < hm(cutoff)) d.setDate(d.getDate() - 1); return ymd(d); };
 
-/** The schedule that applies to one employee: company default, overridden by employee.sched. */
-export const schedFor = (cfg, e) => {
-  const base = {}; SCHED_KEYS.forEach((k) => { base[k] = cfg[k]; });
-  return { ...base, ...((e && e.sched) || {}) };
+/** Only schedule keys are kept, so a dept/default object can't leak stray fields. */
+const pickSched = (o) => { const s = {}; if (o) SCHED_KEYS.forEach((k) => { if (o[k] !== undefined) s[k] = o[k]; }); return s; };
+/** The schedule that applies to one employee: employee.sched > department schedule (cfg.dept[dept]) > company default.
+    employee.sched may be partial (e.g. only rest days) — undefined keys fall through. */
+export const schedFor = (cfg, e) => ({
+  ...pickSched(cfg), ...pickSched(e && e.dept && cfg.dept ? cfg.dept[e.dept] : null), ...pickSched(e && e.sched),
+});
+const TIME_KEYS = ["in1", "out1", "in2", "out2", "split"];
+/** Where the employee's schedule comes from: "Custom" (own times), "Dept" or "Default". Rest-day-only overrides don't count as custom times. */
+export const schedSrc = (cfg, e) => {
+  const s = e && e.sched;
+  return s && TIME_KEYS.some((k) => s[k] !== undefined) ? "Custom" : e && e.dept && cfg.dept && cfg.dept[e.dept] ? "Dept" : "Default";
 };
 /** Scheduled paid minutes in one full day for a schedule. */
 export const schedMinutes = (s, cfg) => {

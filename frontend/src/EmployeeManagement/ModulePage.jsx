@@ -5,7 +5,7 @@ import { today, EK, STATUS, SCHEMAS, DEFAULT, sc, Modal, download, toCSV, parseC
 /* Generic table page (search, filter, sort, add/edit/delete, CSV import/export).
    Used by most modules. Pass `fields` to give a page its own field list (Employee Directory, Other Employment Documents). */
 export default function ModulePage({ mod, sub, data, setData, can, log, notify, fields }) {
-  const key = `${mod.id}:${sub}`, fs = fields || SCHEMAS[mod.id] || DEFAULT;
+  const key = `${mod.id}:${sub}`, fs = fields || SCHEMAS[`${mod.id}:${sub}`] || SCHEMAS[mod.id] || DEFAULT;
   const rows = data[key] || [];
   const [q, setQ] = useState(""), [st, setSt] = useState(""), [sort, setSort] = useState({ k: null, d: 1 }), [pg, setPg] = useState(0), [dept, setDept] = useState(""), [order, setOrder] = useState("entry"), [per, setPer] = useState(10);
   const [edit, setEdit] = useState(null), [del, setDel] = useState(null), [imp, setImp] = useState(null);

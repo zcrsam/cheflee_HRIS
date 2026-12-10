@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import * as L from "lucide-react";
-import { BIO_DEFAULTS, SCHED_KEYS, adapters, mergePunches, parsePunchFile, dtr, workDate, stamp, ymd, addDays, idk, unknownIds, schedFor } from "./biometric.js";
+import { BIO_DEFAULTS, SCHED_KEYS, adapters, mergePunches, parsePunchFile, dtr, workDate, stamp, ymd, addDays, idk, unknownIds, schedFor, schedSrc } from "./biometric.js";
 import { apiEmployees } from "./api.js";
 
 /* Attendance Management — Today / Daily records / Punch logs / Biometric IDs / Schedules / Devices & sync.
@@ -246,8 +246,8 @@ function Ids({ c }) {
 
 /* ---------- Schedules (per employee) ---------- */
 function Schedules({ c }) {
-  const { emps, cfg, can, saveSched } = c;
-  const [q, setQ] = useState(""), [dept, setDept] = useState(""), [pg, setPg] = useState(0), [ed, setEd] = useState(null);
+  const { emps, cfg, can, saveSched, set, log, notify } = c;
+  const [q, setQ] = useState(""), [dept, setDept] = useState(""), [pg, setPg] = useState(0), [ed, setEd] = useState(null), [dEd, setDEd] = useState(null), [rEd, setREd] = useState(null);
   const depts = [...new Set(emps.map((e) => e.dept).filter(Boolean))];
   const list = emps.filter((e) => e.status !== "Separated" && (!dept || e.dept === dept) && e.title.toLowerCase().includes(q.toLowerCase()));
   const per = 25, view = list.slice(pg * per, pg * per + per);
@@ -257,18 +257,43 @@ function Schedules({ c }) {
     const ids = ed.dept && ed.e.dept ? emps.filter((x) => x.dept === ed.e.dept && x.status !== "Separated").map((x) => x.id) : [ed.e.id];
     saveSched(ids, s); setEd(null);
   };
+  const deptScheds = cfg.dept || {};
+  const saveDept = () => {
+    const s = {}; SCHED_KEYS.forEach((k) => { s[k] = dEd.s[k]; });
+    set({ dept: { ...deptScheds, [dEd.dept]: s } });
+    log(`Department schedule set for ${dEd.dept}`); notify(`Schedule saved for ${dEd.dept}`); setDEd(null);
+  };
+  const resetDept = (d) => {
+    const next = { ...deptScheds }; delete next[d];
+    set({ dept: next }); log(`Department schedule reset for ${d}`); notify(`Schedule reset for ${d}`);
+  };
+  const openDept = (d) => setDEd({ dept: d, s: schedFor(cfg, { dept: d }) });
+  const saveRest = () => { saveSched([rEd.e.id], { ...(rEd.e.sched || {}), rest: rEd.rest }); setREd(null); };
   return (<>
-    <p className="muted">Each person follows the company default (Devices & sync) unless you give them their own schedule here. Late, undertime, overtime and payroll all use the schedule shown.</p>
-    <div className="bar-t">
+    <p className="muted">Schedules cascade: an employee's own schedule wins, then their department's, then the company default (Devices & sync). Late, undertime, overtime and payroll all use the schedule shown. For people in the same department with different shifts (e.g. FOH opening vs closing), give them their own schedule.</p>
+    <div className="card tbl"><table><thead><tr><th>Department</th><th>Schedule</th><th>Rest days</th><th /></tr></thead><tbody>
+      {depts.map((d) => { const s = schedFor(cfg, { dept: d }); return <tr key={d}><td>{d}</td><td>{schedText(s)}</td><td>{(s.rest || []).length ? s.rest.map((x) => DAYS[x]).join(", ") : "—"}</td>
+        <td className="act">{can("edit") && <button className="icon" title="Edit department schedule" onClick={() => openDept(d)}><L.Pencil size={15} /></button>}
+          {can("edit") && deptScheds[d] && <button className="icon" title="Back to company default" onClick={() => resetDept(d)}><L.RotateCcw size={15} /></button>}</td></tr>; })}
+      {!depts.length && <tr><td colSpan={4} className="muted pad">No departments found.</td></tr>}</tbody></table></div>
+    <div className="bar-t" style={{ marginTop: 14 }}>
       <div className="search"><L.Search size={15} /><input placeholder="Search employee" value={q} onChange={(e) => { setQ(e.target.value); setPg(0); }} /></div>
       <select value={dept} onChange={(e) => { setDept(e.target.value); setPg(0); }}><option value="">All departments</option>{depts.map((d) => <option key={d}>{d}</option>)}</select></div>
     <div className="card tbl"><table><thead><tr><th>Employee</th><th>Department</th><th>Schedule</th><th>Rest days</th><th>Source</th><th /></tr></thead><tbody>
-      {view.map((e) => { const s = schedFor(cfg, e); return <tr key={e.id}><td>{e.title}</td><td>{e.dept || "—"}</td><td>{schedText(s)}</td><td>{(s.rest || []).length ? s.rest.map((d) => DAYS[d]).join(", ") : "—"}</td>
-        <td><span className={`badge ${e.sched ? "Pending" : "Inactive"}`}>{e.sched ? "Custom" : "Default"}</span></td>
+      {view.map((e) => { const s = schedFor(cfg, e), src = schedSrc(cfg, e); return <tr key={e.id}><td>{e.title}</td><td>{e.dept || "—"}</td><td>{schedText(s)}</td>
+        <td>{(s.rest || []).length ? s.rest.map((d) => DAYS[d]).join(", ") : "—"}{can("edit") && <button className="icon" title="Edit rest days" onClick={() => setREd({ e, rest: [...(s.rest || [])] })}><L.CalendarDays size={14} /></button>}</td>
+        <td><span className={`badge ${src === "Custom" ? "Pending" : src === "Dept" ? "Approved" : "Inactive"}`}>{src}</span></td>
         <td className="act">{can("edit") && <button className="icon" title="Edit schedule" onClick={() => open(e)}><L.Pencil size={15} /></button>}
           {can("edit") && e.sched && <button className="icon" title="Back to default" onClick={() => saveSched([e.id], null)}><L.RotateCcw size={15} /></button>}</td></tr>; })}
       {!view.length && <tr><td colSpan={6} className="muted pad">No employees found.</td></tr>}</tbody></table></div>
     <Pager n={list.length} pg={pg} setPg={setPg} per={per} />
+    {dEd && <Modal title={`Department schedule · ${dEd.dept}`} close={() => setDEd(null)}><div className="form">
+      <SchedFields s={dEd.s} onChange={(patch) => setDEd({ ...dEd, s: { ...dEd.s, ...patch } })} />
+      <button className="btn" onClick={saveDept}>Save schedule</button></div></Modal>}
+    {rEd && <Modal title={`Rest days · ${rEd.e.title}`} close={() => setREd(null)}><div className="form">
+      <div className="att-sync">{DAYS.map((d, i) => <label key={d} className="att-sync"><input type="checkbox" checked={rEd.rest.includes(i)} onChange={() => setREd({ ...rEd, rest: rEd.rest.includes(i) ? rEd.rest.filter((x) => x !== i) : [...rEd.rest, i].sort() })} /> {d}</label>)}</div>
+      <p className="muted">Only rest days change — shift times still come from the employee, department or company schedule.</p>
+      <button className="btn" onClick={saveRest}>Save rest days</button></div></Modal>}
     {ed && <Modal title={`Schedule · ${ed.e.title}`} close={() => setEd(null)}><div className="form">
       <SchedFields s={ed.s} onChange={(patch) => setEd({ ...ed, s: { ...ed.s, ...patch } })} />
       {ed.e.dept && <label className="att-sync"><input type="checkbox" checked={ed.dept} onChange={(e) => setEd({ ...ed, dept: e.target.checked })} /> Apply to everyone in {ed.e.dept}</label>}

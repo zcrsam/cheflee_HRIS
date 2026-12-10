@@ -67,6 +67,10 @@ const SB_CSS = `
 .cl.dark .fly{background:#1c1c1f;color:#f4f4f5}
 .cl.dark .fly-t,.cl.dark .fly button.on{color:#C9A24A}
 
+/* hide the scrollbar but keep the menu scrollable */
+.cl .side nav{scrollbar-width:none;-ms-overflow-style:none}
+.cl .side nav::-webkit-scrollbar{display:none}
+
 /* round burger that opens the drawer on mobile (not in the top bar) */
 .sb-mobile{display:none}
 .sb-scrim{display:none}

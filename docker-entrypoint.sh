@@ -17,7 +17,7 @@ fi
 php artisan migrate --force --no-interaction
 
 # Seeders are idempotent (firstOrCreate), so safe to run on every boot —
-# this also backfills new tables (e.g. supplies) on existing databases.
+# this also backfills new tables on existing databases.
 php artisan db:seed --force --no-interaction || true
 
 # Hosts like Render inject $PORT — make Apache listen on it

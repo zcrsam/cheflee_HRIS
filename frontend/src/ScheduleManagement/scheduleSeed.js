@@ -17,17 +17,15 @@ export const WORK_SEED = {
   ],
 };
 
-/* ---------- Rest Days: weekly day-off board ----------
-   In the sheet the first column has names but no day heading and the Sunday column is empty,
-   so that first column is treated as Sunday here. */
+/* ---------- Rest Days: weekly day-off board ---------- */
 export const REST_SEED = {
-  Monday: ["Benitez, Mary Angel", "Llabres, Jeffren", "Añonuevo, Adamson", "Aristan, Ana Donna G.", "Lucido, Arvin"],
-  Tuesday: ["Botin, Christian", "Castillo, Glen", "Marbella, Rey-ann", "Cardiente, Edwin", "Martillano, Ceejay"],
-  Wednesday: ["Guades, Maria Eurgie", "Cardiente, Edwin", "Cerillo, Joshua"],
-  Thursday: ["Aringo, Sharie Anne", "Belbes, Chamber", "Diaz, Joanne Joy", "Barrun, Glenjoe", "Cardiente, Edwin"],
-  Friday: [],
-  Saturday: ["Leyesa, Jeannette", "Padilla, Lourdes", "Esber, Herbert Kim", "Moscoso, Ronnel", "Balila, Jobert"],
-  Sunday: ["Daria, Kamil D.", "Bataga, Mark Eric", "Nueros, Melvin D.", "Alpechin, Jose A.", "Hagosojos, Jolo", "Abby"],
+  Monday: ["Daria, Kamil D.", "Bataga, Mark Eric", "Nueros, Melvin D.", "Alpechin, Jose A.", "Hagosojos, Jolo", "Abane, Sarah C."],
+  Tuesday: ["Benitez, Mary Angel", "Llabres, Jeffren", "Añonuevo, Adamson", "Aristan, Ana Donna G.", "Lucido, Arvin"],
+  Wednesday: ["Botin, Christian", "Castillo, Glen", "Marbella, Rey-ann", "Cardiente, Edwin", "Martillano, Ceejay"],
+  Thursday: ["Guades, Maria Eurgie", "Cardiente, Edwin", "Cerillo, Joshua"],
+  Friday: ["Aringo, Sharie Anne", "Belbes, Chamber", "Diaz, Joanne Joy", "Barrun, Glenjoe", "Cardiente, Edwin"],
+  Saturday: ["Aringo, Sharie Anne"],
+  Sunday: [],
 };
 
 /* ---------- Shift Assignment: monthly rosters ----------

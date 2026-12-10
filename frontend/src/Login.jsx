@@ -11,15 +11,14 @@ import logo from "./assets/Photos/chef-lee-logo.png";
    the Laravel API (Sanctum), hash passwords server-side and send real reset e-mails. */
 
 const VERSION = "v1.0";
-const FROM_HASH = { "#/forgot-password": "forgot", "#/reset-password": "reset", "#/signup": "signup" };
-const TO_HASH = { forgot: "#/forgot-password", reset: "#/reset-password", signup: "#/signup", signin: "" };
+const FROM_HASH = { "#/forgot-password": "forgot", "#/reset-password": "reset" };
+const TO_HASH = { forgot: "#/forgot-password", reset: "#/reset-password", signin: "" };
 const viewFromHash = () => FROM_HASH[window.location.hash] || "signin";
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 const FADE_MS = 220; /* must match the .lg-in transition in the CSS */
 
 const TEXT = {
   signin: ["Hello!", "Sign into your account"],
-  signup: ["Create Account", "An Admin must approve your account before you can sign in."],
   forgot: ["Forgot password?", "Enter your account email and we'll send you a reset link."],
   reset: ["Reset password", "Choose a new password for your account."],
 };
@@ -49,7 +48,7 @@ function Field({ label, type = "text", icon, value, onChange, ...rest }) {
 
 export default function Login({ users, setUsers, onLogin }) {
   const saved = (() => { try { return localStorage.getItem("cl:remember-email") || ""; } catch { return ""; } })();
-  const [view, setViewRaw] = useState(viewFromHash);       /* drives the blobs (instant) */
+  const [, setViewRaw] = useState(viewFromHash);       /* drives the blobs (instant) */
   const [content, setContent] = useState(viewFromHash);    /* drives the form shown (after fade-out) */
   const [leaving, setLeaving] = useState(false);
   const [h, setH] = useState();                            /* animated card height */
@@ -58,7 +57,7 @@ export default function Login({ users, setUsers, onLogin }) {
   useEffect(() => { const p = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = p; }; }, []); /* the login page never scrolls */
   const [msg, setMsg] = useState(null);
   const [sent, setSent] = useState(false);
-  const [f, setF] = useState({ ident: saved, pw: "", remember: !!saved, name: "", email: "", pw2: "", agree: false, rEmail: "", rPw: "", rPw2: "" });
+  const [f, setF] = useState({ ident: saved, pw: "", remember: !!saved, rEmail: "", rPw: "", rPw2: "" });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const bad = (t) => setMsg({ ok: false, t }), good = (t) => setMsg({ ok: true, t });
 
@@ -89,22 +88,9 @@ export default function Login({ users, setUsers, onLogin }) {
     if (!u || (u.pw || "chef123") !== f.pw) return bad("Username/email or password is incorrect.");
     if (u.status === "Pending") return bad("Your account is waiting for Admin approval.");
     if (u.status !== "Active") return bad("This account is inactive. Ask an Admin to reactivate it.");
+    if (!["Admin", "HR"].includes(u.owner)) return bad("This account type is not allowed. The HRIS is for HR personnel and administrators only.");
     try { f.remember ? localStorage.setItem("cl:remember-email", f.ident.trim()) : localStorage.removeItem("cl:remember-email"); } catch {}
     onLogin(u, f.remember);
-  };
-
-  const signUp = (e) => {
-    e.preventDefault();
-    const name = f.name.trim(), email = f.email.trim().toLowerCase();
-    if (name.length < 2) return bad("Please enter your full name.");
-    if (!EMAIL_RE.test(email)) return bad("Enter a valid email address.");
-    if (users.some((u) => u.ref.toLowerCase() === email)) return bad("That email is already registered. Try signing in.");
-    if (f.pw.length < 8) return bad("Password must be at least 8 characters.");
-    if (f.pw !== f.pw2) return bad("Passwords do not match.");
-    if (!f.agree) return bad("Please accept the data privacy and usage policy.");
-    setUsers([...users, { id: "u" + Date.now(), title: name, ref: email, owner: "Employee", status: "Pending", pw: f.pw }]);
-    setF((x) => ({ ...x, ident: email, pw: "", name: "", email: "", pw2: "", agree: false }));
-    setView("signin"); good("Account created. An Admin must approve it before you can sign in.");
   };
 
   const forgot = (e) => {
@@ -126,7 +112,7 @@ export default function Login({ users, setUsers, onLogin }) {
 
   const [title, sub] = TEXT[content];
   return (
-    <div className={`lg ${view === "signup" ? "sg" : ""}`}>
+    <div className="lg">
       {/* organic corner blobs (top-right + bottom-left) */}
       <svg className="lg-blob tr" viewBox="0 0 400 400" aria-hidden="true">
         <defs><linearGradient id="clg-red" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#E3E5E9" /><stop offset="1" stopColor="#8B9098" /></linearGradient></defs>
@@ -146,7 +132,7 @@ export default function Login({ users, setUsers, onLogin }) {
         <div className="lg-hw" style={h ? { height: h } : undefined}>
           <div className={`lg-in ${leaving ? "out" : ""}`} ref={inner}>
             <div className="lg-box">
-              {content !== "signin" && content !== "signup" && <button className="lg-back" onClick={() => setView("signin")}><L.ArrowLeft size={14} /> Back to sign in</button>}
+              {content !== "signin" && <button className="lg-back" onClick={() => setView("signin")}><L.ArrowLeft size={14} /> Back to sign in</button>}
               <h2>{title}</h2><p className="lg-sub">{sub}</p>
 
               {msg && <div className={`lg-msg ${msg.ok ? "ok" : "err"}`} role="alert">{msg.ok ? <L.CheckCircle2 size={15} /> : <L.AlertCircle size={15} />}<span>{msg.t}</span></div>}
@@ -160,16 +146,6 @@ export default function Login({ users, setUsers, onLogin }) {
                     <button type="button" className="lg-link muted" onClick={() => { set("rEmail")(f.ident.includes("@") ? f.ident : ""); setView("forgot"); }}>Forgot your password?</button>
                   </div>
                   <button className="lg-btn">Sign In</button>
-                </form>)}
-
-              {content === "signup" && (
-                <form className="lg-f two" onSubmit={signUp}>
-                  <Field label="Name" icon={<L.User size={16} />} value={f.name} onChange={set("name")} autoComplete="name" autoFocus placeholder="Enter your full name" />
-                  <Field label="Email" type="email" icon={<L.Mail size={16} />} value={f.email} onChange={set("email")} autoComplete="email" placeholder="Enter your email" />
-                  <Field label="Password" type="password" value={f.pw} onChange={set("pw")} autoComplete="new-password" placeholder="At least 8 characters" />
-                  <Field label="Confirm password" type="password" value={f.pw2} onChange={set("pw2")} autoComplete="new-password" placeholder="Repeat your password" />
-                  <label className="lg-chk wrap"><input type="checkbox" checked={f.agree} onChange={(e) => set("agree")(e.target.checked)} /><span>I agree to the company <b>data privacy and HRIS usage policy</b>.</span></label>
-                  <button className="lg-btn">Register Now</button>
                 </form>)}
 
               {content === "forgot" && (
@@ -188,10 +164,6 @@ export default function Login({ users, setUsers, onLogin }) {
                 </form>)}
             </div>
 
-            <p className="lg-switch">
-              {content === "signin" && <>Don't have an account? <button type="button" className="lg-link" onClick={() => setView("signup")}>Register Now</button></>}
-              {content === "signup" && <>Already have an account? <button type="button" className="lg-link" onClick={() => setView("signin")}>Sign In</button></>}
-            </p>
             <p className="lg-note"><L.Lock size={12} /> Authorized personnel only. Activity is logged. · HRIS {VERSION}</p>
           </div>
         </div>

@@ -25,12 +25,11 @@ const PIPE = ["New Application", "Initial Screening", "For Interview", "Intervie
 /* field definitions for the generic ModulePage (Employee Management has its own, in EmployeeDirectory.jsx / OtherEmploymentDocuments.jsx) */
 export const SCHEMAS = {
   "leave-management": [F("title", "Employee"), F("ref", "Leave Type"), F("owner", "Approver"), F("branch", "Branch", "select", BR), F("due", "Start Date", "date"), F("days", "Days", "number"), F("status", "Status", "select", ["Pending", "Approved", "Rejected", "Completed"]), F("notes", "Reason", "textarea")],
-  "inventory": [F("title", "Item Name"), F("ref", "Category"), F("qty", "Current Stock", "number"), F("min", "Minimum", "number"), F("unit", "Unit"), F("branch", "Branch", "select", BR), F("due", "Date Added", "date"), F("status", "Status", "select", ["Active", "Inactive"]), F("notes", "Remarks", "textarea")],
   "recruitment": [F("title", "Applicant / Vacancy"), F("ref", "Position"), F("owner", "Interviewer"), F("branch", "Branch", "select", BR), F("due", "Date / Deadline", "date"), F("status", "Stage / Status", "select", [...PIPE, "Open", "Closed", "On Hold"]), F("notes", "Notes / Qualifications", "textarea")],
   "payroll-management": [F("title", "Employee"), F("ref", "Employee No."), F("rate", "Salary Rate", "number"), F("type", "Salary Type", "select", ["Daily", "Monthly"]), F("branch", "Branch", "select", BR), F("due", "Effective Date", "date"), F("status", "Status", "select", ["Active", "Inactive"])],
   "meeting-minutes": [F("due", "Date", "date"), F("title", "What Was Discussed", "textarea")],
-  "visitor-log": [F("title", "Visitor"), F("ref", "Company"), F("owner", "Person to Visit"), F("branch", "Purpose"), F("due", "Date", "date"), F("tin", "Time In", "time"), F("tout", "Time Out", "time")],
-  "user-management": [F("title", "Name"), F("ref", "Email", "email"), F("owner", "Role", "select", ["Admin", "HR", "Employee"]), F("status", "Status", "select", ["Active", "Pending", "Inactive"])],
+  "employee-requests": [F("title", "Employee"), F("ref", "Request Type", "select", ["Leave Application", "Schedule Change", "Shift Swap", "Attendance Correction", "Other"]), F("owner", "Encoded By"), F("branch", "Branch", "select", BR), F("due", "Date Affected", "date"), F("status", "Status", "select", ["Pending", "Approved", "Rejected", "Completed"]), F("notes", "Details / Reason", "textarea")],
+  "employee-requests:request-attachments": [F("title", "Employee / Request"), F("ref", "Attachment / Document"), F("owner", "Handled By"), F("branch", "Branch", "select", BR), F("due", "Date", "date"), F("status", "Status", "select", STATUS), F("notes", "Notes", "textarea")],
 };
 
 /* ---------- employee seed rows (used by the directory + checklist) ---------- */

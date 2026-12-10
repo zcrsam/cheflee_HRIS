@@ -4,19 +4,22 @@ import { CSS } from "./styles.js";
 import { HIRED } from "./seed.js";
 import { pickExtra } from "./hris-extras.jsx";
 import Sidebar, { slug } from "./Sidebar.jsx";
-import Attendance, { DAYS as WEEKDAYS } from "./Attendance.jsx";
+import Attendance from "./Attendance.jsx";
 import WorkSchedules from "./ScheduleManagement/WorkSchedules.jsx";
 import RestDays from "./ScheduleManagement/RestDays.jsx";
-import Supplies from "./Supplies.jsx";
 import { SCHED_CSS } from "./ScheduleManagement/ScheduleCommon.jsx";
 import Payroll from "./Payroll.jsx";
+import LeaveApplications from "./LeaveManagement/LeaveApplications.jsx";
+import LeaveBalances from "./LeaveManagement/LeaveBalances.jsx";
+import LeaveHistory from "./LeaveManagement/LeaveHistory.jsx";
+import Analytics from "./Analytics.jsx";
+import SalaryInformation from "./PayrollManagement/SalaryInformation.jsx";
 import Dashboard, { DASH_CSS } from "./Dashboard.jsx";
 import Login, { LOGIN_CSS } from "./Login.jsx";
-import logo from "./logo.js";
 import { BIO_DEFAULTS, dtr, workDate, stamp, unknownIds } from "./biometric.js";
-import { apiEmployees, fromApi } from "./api.js";
+import { apiEmployees, apiLeaves, apiDocs, fromApi, fromApiLeave, fromApiDoc } from "./api.js";
 // shared helpers + the generic table page
-import { today, plus, EK, DEFAULT, sc, EMP_ROWS, CHECK_ROWS, Modal, download, toCSV } from "./EmployeeManagement/Common.jsx";
+import { plus, EK, DEFAULT, EMP_ROWS, CHECK_ROWS, Modal, download, toCSV } from "./EmployeeManagement/Common.jsx";
 import ModulePage from "./EmployeeManagement/ModulePage.jsx";
 // Employee Management pages (one file each)
 import EmployeeDirectory, { EMPLOYEE_FIELDS } from "./EmployeeManagement/EmployeeDirectory.jsx";
@@ -25,7 +28,6 @@ import DocumentChecklist from "./EmployeeManagement/DocumentChecklist.jsx";
 import Birthdays from "./EmployeeManagement/Birthdays.jsx";
 
 /* Chef Lee HRIS — frontend demo (Vite + React + lucide-react). Data lives in localStorage; swap `useStore` for Laravel API calls. */
-const ACTIONS = ["view", "create", "edit", "delete", "approve", "export", "import"];
 // storage key -> [module id, sub id] used for navigation ("main" = module has no sub-page)
 // A page reload always returns to the login page: drop any session saved by older versions and any #/dashboard style hash
 try { localStorage.removeItem("cl:session"); localStorage.removeItem("cl:ephemeral"); if (/^#\/(dashboard|employee-portal)/.test(window.location.hash)) window.history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
@@ -44,26 +46,15 @@ const MODULES = [
   M("Payroll Management", "Wallet", "Human Resource", ["Salary Information", "Payroll Processing", "Payslips"], { restricted: true }),
   M("Recruitment", "UserSearch", "Human Resource", ["Job Vacancies", "Applicants", "Interview Records"]),
   M("Performance Management", "TrendingUp", "Human Resource", ["Performance Evaluations", "Performance Documents"]),
-  M("Disciplinary Management", "Gavel", "Human Resource", ["Disciplinary Cases", "Disciplinary Documents"]),
   M("Memo Management", "FileText", "Human Resource", ["Memo Records"]),
   M("Employee Requests", "Inbox", "Human Resource", ["Requests", "Request Attachments"]),
   M("Separation Management", "DoorOpen", "Human Resource", ["Separation Records", "Separation Documents"]),
   M("Company Forms", "ClipboardList", "Administrative Assistant", ["Forms Library"]),
   M("Meeting Minutes", "NotebookPen", "Administrative Assistant"),
-  M("Inventory", "Boxes", "Administrative Assistant"),
-  M("Office Supplies", "Paperclip", "Administrative Assistant"),
-  M("Suppliers & Purchasing", "Truck", "Administrative Assistant"),
-  M("Department Checklists", "ListChecks", "Administrative Assistant"),
-  M("Maintenance & Equipment", "Wrench", "Administrative Assistant"),
-  M("Visitor Log", "DoorClosed", "Administrative Assistant"),
-  M("Daily Tasks & Follow-Ups", "CheckSquare", "Administrative Assistant"),
-  M("Bills & Payments", "Receipt", "Administrative Assistant"),
   M("Announcements", "Megaphone", "Communication"),
   M("Notifications", "Bell", "Communication", [], { fixed: true }),
   M("HR Analytics", "BarChart3", "Reports & Analytics", [], { fixed: true }),
   M("Reports", "Printer", "Reports & Analytics", [], { fixed: true }),
-  M("User Management", "UserCog", "System", [], { adminOnly: true }),
-  M("Roles & Permissions", "KeyRound", "System", [], { adminOnly: true, fixed: true }),
   M("Audit Logs", "ScrollText", "System", [], { adminOnly: true, fixed: true }),
   M("System Settings", "Settings", "System", [], { adminOnly: true, fixed: true }),
 ];
@@ -88,8 +79,6 @@ const keyLabel = (k) => KEY_LABELS[k] || k.split(":").map((p) => p.replace(/-/g,
 const INIT_DATA = () => ({
   [EK]: EMP_ROWS(), "employee-records:document-checklist": CHECK_ROWS,
   "leave-management:leave-applications": [{ id: "l1", title: "Sample Employee", ref: "Sick Leave", owner: "HR Manager", branch: "Chef Lee Jr.", due: plus(3), days: 1, status: "Pending" }],
-  "inventory:main": [{ id: "i1", title: "Gochujang 2kg", ref: "Sauces", qty: 4, min: 10, unit: "pack", branch: "Chef Lee Main", due: today, status: "Active" }, { id: "i2", title: "Kimchi tubs", ref: "Prep", qty: 3, min: 8, unit: "tub", branch: "Chef Lee Jr.", due: today, status: "Active" }],
-  "bills-payments:main": [{ id: "b1", title: "Electricity bill", ref: "BILL-12", owner: "Admin", branch: "Chef Lee Main", due: plus(4), status: "Pending" }],
 });
 const DEFAULT_PERMS = Object.fromEntries(MODULES.filter((m) => !m.adminOnly).map((m) => [m.id, m.restricted ? [] : m.fixed ? ["view", "export"] : ["view", "create", "edit", "export", "import", "approve"]]));
 const INIT_USERS = [{ id: "u1", title: "Sarah Admin", ref: "admin@chef-lee.ph", owner: "Admin", status: "Active" }, { id: "u2", title: "Hana HR", ref: "hr@chef-lee.ph", owner: "HR", status: "Active" }, { id: "u3", title: "Chef Lee Assistant", ref: "chefleeaa@gmail.com", owner: "Admin", status: "Active", pw: "chefleeassist247!" }];
@@ -224,17 +213,27 @@ export default function App() {
   // one-time: add the assistant account for browsers that already have saved users
   useEffect(() => { try { if (localStorage.getItem("cl:mig-v6")) return; localStorage.setItem("cl:mig-v6", "1");
     setUsers((u) => (u.some((x) => x.ref.toLowerCase() === "chefleeaa@gmail.com") ? u : [...u, { id: "u3", title: "Chef Lee Assistant", ref: "chefleeaa@gmail.com", owner: "Admin", status: "Active", pw: "chefleeassist247!" }])); } catch {} }, []);
+  // one-time: drop the old shifted Rest Days board so the corrected seed shows (cl:mig-v7)
+  useEffect(() => { try { if (localStorage.getItem("cl:mig-v7")) return; localStorage.setItem("cl:mig-v7", "1");
+    setData((d) => { if (!d["sched:restdays"]) return d; const n = { ...d }; delete n["sched:restdays"]; return n; }); } catch {} }, []);
+  // one-time: clear Rest Days saves corrupted by the old comma-splitting parser (cl:mig-v8)
+  useEffect(() => { try { if (localStorage.getItem("cl:mig-v8")) return; localStorage.setItem("cl:mig-v8", "1");
+    setData((d) => { if (!d["sched:restdays"]) return d; const n = { ...d }; delete n["sched:restdays"]; return n; }); } catch {} }, []);
   // Employee Directory lives in the database: load it once so every module (Attendance, Schedules, Payroll, ...) sees the same employees
   useEffect(() => { apiEmployees.list().then((list) => setData((d) => ({ ...d, [EK]: list.map(fromApi) }))).catch(() => {}); }, []);
+  // Leave applications live in the database too: load once so Attendance, Payroll and the Dashboard see approved leaves
+  useEffect(() => { apiLeaves.list().then((list) => setData((d) => ({ ...d, "leave-management:leave-applications": list.map((x) => ({ ...fromApiLeave(x), apiId: x.id })) }))).catch(() => {}); }, []);
+  // Employment documents (gov IDs + other requirements) are database-backed too
+  useEffect(() => { apiDocs.list().then((list) => { const rs = list.map(fromApiDoc); setData((d) => ({ ...d, "employee-management:government-ids": rs.filter((r) => r.section === "gov"), "employee-management:other-employment-documents": rs.filter((r) => r.section === "doc") })); }).catch(() => {}); }, []);
   const notify = (msg, bad) => { setToast({ msg, bad }); setTimeout(() => setToast(null), 2800); };
   const log = (action) => setAudit((a) => [{ at: new Date().toLocaleString(), who: session?.title || "System", action }, ...a].slice(0, 300));
   const login = (u, remember) => {
     const { pw, ...safe } = u; // never keep the password in the saved session
     setSession(safe); setAudit((a) => [{ at: new Date().toLocaleString(), who: u.title, action: "User login" }, ...a]);
-    try { window.history.replaceState(null, "", window.location.pathname + (u.owner === "Employee" ? "#/employee-portal" : "#/dashboard")); } catch {}
+    try { window.history.replaceState(null, "", window.location.pathname + "#/dashboard"); } catch {}
   };
   const logout = () => { log("Logged out"); setSession(null); try { window.history.replaceState(null, "", window.location.pathname); } catch {} };
-  const ctx = { session, users, setUsers, perms, setPerms, data, setData, audit, log, notify, read, setRead, theme, setTheme };
+  const ctx = { session, users, setUsers, perms, data, setData, audit, log, notify, read, setRead, theme, setTheme };
   return (
     <div className={`cl ${theme}`}>
       <style>{CSS}</style>
@@ -242,7 +241,7 @@ export default function App() {
       <style>{DASH_CSS}</style>
       <style>{LOGIN_CSS}</style>
       <style>{SCHED_CSS}</style>
-      {session ? (session.owner === "Employee" ? <EmployeePortal {...ctx} out={logout} /> : <Shell {...ctx} out={logout} />) : <Login users={users} setUsers={setUsers} onLogin={login} />}
+      {session ? <Shell {...ctx} out={logout} /> : <Login users={users} setUsers={setUsers} onLogin={login} />}
       {toast && <div className={`toast ${toast.bad ? "bad" : ""}`}>{toast.bad ? <L.AlertCircle size={16} /> : <L.CheckCircle2 size={16} />} {toast.msg}</div>}
     </div>
   );
@@ -260,7 +259,7 @@ function Shell(p) {
   const toggle = () => (window.innerWidth <= 860 ? setDrawer(!drawer) : setCollapsed(!collapsed));
   const mod = MODULES.find((m) => m.id === active.mod);
   const allowed = mod && (mod.adminOnly ? isAdmin : can(mod.id));
-  const alerts = useAlerts(p.data, p.users);
+  const alerts = useAlerts(p.data);
   const unread = alerts.filter((a) => !p.read.includes(a.id)).length;
   // used by the Sidebar to open a page
   const open = (id, sub, subLabel) => setActive({ mod: id, sub: sub || null, subLabel });
@@ -287,21 +286,24 @@ function Shell(p) {
           <button className="icon" title="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={18} /> : <L.Moon size={18} />}</button>
           <button className="icon" title="Notifications" onClick={() => go("notifications")}><L.Bell size={18} />{unread > 0 && <em className="dot">{unread}</em>}</button></header>
         <div className="body">
-          {!allowed ? <div className="card empty"><L.Lock size={28} /><h3>Access denied</h3><p>Your role has no permission for this module. Ask an Admin to update it in Roles & Permissions.</p></div>
+          {!allowed ? <div className="card empty"><L.Lock size={28} /><h3>Access denied</h3><p>Your role has no permission for this module. Ask an administrator to update your access.</p></div>
             : mod.id === "dashboard" ? <Dashboard {...p} alerts={alerts} go={go} />
             : mod.id === "notifications" ? <Notifs {...p} alerts={alerts} go={go} />
-            : mod.id === "roles-permissions" ? <Roles {...p} />
             : mod.id === "audit-logs" ? <Audit audit={p.audit} />
             : mod.id === "system-settings" ? <Settings {...p} />
-            : mod.id === "hr-analytics" || mod.id === "reports" ? <Reports {...p} reportsOnly={mod.id === "reports"} />
+            : mod.id === "hr-analytics" ? <Analytics {...p} go={go} />
+            : mod.id === "reports" ? <Reports {...p} reportsOnly />
             : em && active.sub === "document-checklist" ? <DocumentChecklist {...p} can={cn} />
             : em && active.sub === "birthdays" ? <Birthdays {...p} mod={mod} sub={active.sub} can={cn} />
             : mod.id === "company-forms" ? <FormsLibrary {...p} can={cn} />
             : mod.id === "attendance-management" ? <Attendance {...p} can={cn} />
             : sm && (!active.sub || active.sub === "work-schedules") ? <WorkSchedules {...p} can={cn} />
             : sm && active.sub === "rest-days" ? <RestDays {...p} can={cn} />
-            : mod.id === "office-supplies" ? <Supplies {...p} can={cn} />
             : mod.id === "payroll-management" && (active.sub === "payroll-processing" || active.sub === "payslips") ? <Payroll {...p} sub={active.sub} can={cn} />
+            : mod.id === "leave-management" && active.sub === "leave-applications" ? <LeaveApplications {...p} can={cn} />
+            : mod.id === "leave-management" && active.sub === "leave-balances" ? <LeaveBalances {...p} can={cn} />
+            : mod.id === "leave-management" && active.sub === "leave-history" ? <LeaveHistory {...p} can={cn} />
+            : mod.id === "payroll-management" && active.sub === "salary-information" ? <SalaryInformation {...p} can={cn} />
             : Extra ? <Extra {...p} mod={mod} sub={active.sub} can={cn} />
             : em && active.sub === "employee-directory" ? <EmployeeDirectory key={mod.id + active.sub} {...p} mod={mod} can={cn} />
             : em && active.sub === "other-employment-documents" ? <OtherEmploymentDocuments key={mod.id + active.sub} {...p} mod={mod} can={cn} />
@@ -312,121 +314,15 @@ function Shell(p) {
   );
 }
 
-/* ================== EMPLOYEE PORTAL (role: Employee) ================== */
-const LEAVE_TYPES = ["Vacation Leave", "Sick Leave", "Emergency Leave", "Others"];
-const SWAP_TYPES = ["Day-off swap", "Shift swap", "Schedule change"];
-const ATT_BC = { Present: "Approved", Late: "Pending", Working: "Active", Incomplete: "Overdue", "No punch": "Overdue", "Not in yet": "Inactive", "On leave": "Approved", "Rest day": "Inactive" };
-const EP_CSS = `
-.ep{min-height:100vh;background:var(--bg);color:var(--ink)}
-.ep-top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;height:64px;padding:0 24px;background:var(--bg);border-bottom:1px solid var(--bd)}
-.ep-top img{width:36px;height:36px;border-radius:50%;object-fit:contain;background:#fff;box-shadow:0 0 0 1px var(--bd)}
-.ep-top b{font-size:16px;letter-spacing:.02em}
-.ep-body{max-width:980px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:16px}
-.ep-body h2{margin:0;font-size:22px;letter-spacing:-.02em}
-.ep-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;padding:16px 18px}
-.ep-grid small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
-.ep-grid b{font-weight:600;word-break:break-word}
-.ep-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px 0}
-.ep-head h3{margin:0;font-size:15px}
-.ep-head .row{margin-top:0;justify-content:flex-end}
-@media (max-width:600px){.ep-top{padding:0 14px}.ep-body{padding:16px 14px}}
-`;
-function EmployeePortal({ session, data, setData, theme, setTheme, out, log, notify }) {
-  const key = "leave-management:leave-applications", all = data[key] || [];
-  const mine = all.filter((l) => l.title === session.title);
-  const emp = (data[EK] || []).find((e) => e.title.trim().toLowerCase() === session.title.trim().toLowerCase());
-  const rkey = "employee-requests:requests", reqs = (data[rkey] || []).filter((r) => r.title === session.title);
-  const coworkers = (data[EK] || []).filter((e) => e.title.trim().toLowerCase() !== session.title.trim().toLowerCase() && e.status !== "Separated");
-  const [req, setReq] = useState(null), [swap, setSwap] = useState(null);
-  const submit = (e) => {
-    e.preventDefault(); if (!req.due) return notify("Choose a start date.", true);
-    setData({ ...data, [key]: [...all, { id: "l" + Date.now(), title: session.title, ref: req.ref, owner: "HR Manager", branch: emp?.branch || "Chef Lee Main", due: req.due, days: Math.max(1, +req.days || 1), status: "Pending", notes: req.notes || "" }] });
-    log(`Leave request filed by ${session.title}`); notify("Leave request submitted"); setReq(null);
-  };
-  const submitSwap = (e) => {
-    e.preventDefault();
-    if (!swap.with) return notify("Choose the coworker.", true);
-    if (!swap.due) return notify("Choose the date affected.", true);
-    const mate = coworkers.find((x) => x.id === swap.with);
-    setData({ ...data, [rkey]: [...(data[rkey] || []), { id: "q" + Date.now(), title: session.title, ref: swap.ref, owner: "HR Manager", branch: emp?.branch || "Chef Lee Main", due: swap.due, status: "Pending", notes: `With ${mate?.title || ""} — ${swap.notes || ""}` }] });
-    log(`${swap.ref} requested by ${session.title}${mate ? ` with ${mate.title}` : ""}`); notify("Request submitted — HR will review it"); setSwap(null);
-  };
-  const restDays = (emp?.sched?.rest || []).map((d) => WEEKDAYS[d]).join(", ");
-  const info = [["Email", session.ref], ["Role", "Employee"], ["Position", emp?.owner], ["Department", emp?.dept], ["Branch", emp?.branch], ["Date hired", emp?.due], ["Rest days", restDays]];
-  // ---- My attendance (own DTR, computed from biometric punches) ----
-  const [attMonth, setAttMonth] = useState(today.slice(0, 7)); // "YYYY-MM"
-  const curMonth = today.slice(0, 7);
-  const attFrom = attMonth + "-01";
-  const attTo = attMonth + "-" + String(new Date(+attMonth.slice(0, 4), +attMonth.slice(5), 0).getDate()).padStart(2, "0");
-  const attCfg = { ...BIO_DEFAULTS, ...(data["bio:config"] || {}) };
-  const attRows = emp?.ref ? dtr({ logs: data["bio:logs"] || [], employees: [emp], from: attFrom, to: attTo > today ? today : attTo, cfg: attCfg, leaves: all, now: new Date() }) : [];
-  const attLabel = new Date(+attMonth.slice(0, 4), +attMonth.slice(5) - 1, 2).toLocaleString("en", { month: "long", year: "numeric" });
-  const shiftMonth = (delta) => { const d = new Date(+attMonth.slice(0, 4), +attMonth.slice(5) - 1 + delta, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
-  const attTime = (ts) => (ts ? ts.slice(11, 16) : "—");
-  const attMins = (m) => (m ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : "—");
-  return (
-    <div className="ep">
-      <style>{EP_CSS}</style>
-      <header className="ep-top">
-        {logo && <img src={logo} alt="" />}<b>Chef Lee · Employee Portal</b><div style={{ flex: 1 }} />
-        <button className="icon" title="Toggle theme" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <L.Sun size={18} /> : <L.Moon size={18} />}</button>
-        <button className="btn ghost" onClick={out}><L.LogOut size={15} /> Sign out</button>
-      </header>
-      <div className="ep-body">
-        <div><h2>Welcome, {session.title.split(/[ ,]+/).filter(Boolean)[0]}</h2><span className="muted">Your profile, leave and schedule requests</span></div>
-        <div className="card">
-          <div className="ep-head"><h3>My profile</h3></div>
-          <div className="ep-grid">{info.map(([k, v]) => <div key={k}><small className="muted">{k}</small><b>{v || "—"}</b></div>)}</div>
-          {!emp && <p className="muted" style={{ margin: 0, padding: "0 18px 16px", fontSize: 13 }}>No employee record is linked to your account yet. HR will link it after approval.</p>}
-        </div>
-        <div className="card tbl">
-          <div className="ep-head"><h3>My leave requests</h3><div className="row"><button className="btn ghost" onClick={() => setSwap({ ref: SWAP_TYPES[0], with: "", due: today, notes: "" })}><L.CalendarClock size={15} /> Swap / change schedule</button><button className="btn" onClick={() => setReq({ ref: LEAVE_TYPES[0], due: today, days: 1, notes: "" })}><L.Plus size={15} /> Request leave</button></div></div>
-          <table><thead><tr><th>Type</th><th>Start</th><th>Days</th><th>Status</th></tr></thead><tbody>
-            {mine.map((l) => <tr key={l.id}><td>{l.ref}</td><td>{l.due}</td><td>{l.days}</td><td><span className={`badge ${sc(l.status)}`}>{l.status}</span></td></tr>)}
-            {!mine.length && <tr><td colSpan={4} className="muted pad">No leave requests yet.</td></tr>}</tbody></table>
-        </div>
-        <div className="card tbl">
-          <div className="ep-head"><h3>My schedule requests</h3></div>
-          <table><thead><tr><th>Type</th><th>Date</th><th>Details</th><th>Status</th></tr></thead><tbody>
-            {reqs.map((r) => <tr key={r.id}><td>{r.ref}</td><td>{r.due}</td><td className="muted">{r.notes}</td><td><span className={`badge ${sc(r.status)}`}>{r.status}</span></td></tr>)}
-            {!reqs.length && <tr><td colSpan={4} className="muted pad">No schedule requests yet.</td></tr>}</tbody></table>
-        </div>
-        <div className="card tbl">
-          <div className="ep-head"><h3>My attendance</h3><div className="row">
-            <button className="icon" disabled={attMonth <= "2000-01"} onClick={() => setAttMonth(shiftMonth(-1))}><L.ChevronLeft size={16} /></button>
-            <b style={{ minWidth: 120, textAlign: "center" }}>{attLabel}</b>
-            <button className="icon" disabled={attMonth >= curMonth} onClick={() => setAttMonth(shiftMonth(1))}><L.ChevronRight size={16} /></button></div></div>
-          {!emp?.ref ? <p className="muted pad">No biometric ID is linked to your record yet, so attendance can't be shown. Ask HR to assign one in Attendance → Biometric IDs.</p> : <table><thead><tr><th>Date</th><th>In</th><th>Out</th><th>Paid</th><th>Late</th><th>OT</th><th>Status</th></tr></thead><tbody>
-            {attRows.map((r) => <tr key={r.id}><td>{r.date.slice(5).replace("-", "/")}</td><td>{attTime(r.p.in1)}</td><td>{attTime(r.p.out2 || r.p.out1)}</td><td>{attMins(r.paid)}</td><td>{attMins(r.late)}</td><td>{attMins(r.ot)}</td><td><span className={`badge ${ATT_BC[r.status] || "Inactive"}`}>{r.status}</span></td></tr>)}
-            {!attRows.length && <tr><td colSpan={7} className="muted pad">No attendance records for {attLabel}.</td></tr>}</tbody></table>}
-        </div>
-      </div>
-      {req && <Modal title="Request leave" close={() => setReq(null)}><form className="form" onSubmit={submit}>
-        <label>Leave type<select value={req.ref} onChange={(e) => setReq({ ...req, ref: e.target.value })}>{LEAVE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
-        <label>Start date<input type="date" value={req.due} onChange={(e) => setReq({ ...req, due: e.target.value })} /></label>
-        <label>Days<input type="number" min="1" value={req.days} onChange={(e) => setReq({ ...req, days: e.target.value })} /></label>
-        <label>Reason<textarea rows={3} value={req.notes} onChange={(e) => setReq({ ...req, notes: e.target.value })} /></label>
-        <button className="btn">Submit request</button></form></Modal>}
-      {swap && <Modal title="Swap / change schedule" close={() => setSwap(null)}><form className="form" onSubmit={submitSwap}>
-        <label>Request type<select value={swap.ref} onChange={(e) => setSwap({ ...swap, ref: e.target.value })}>{SWAP_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
-        <label>With<select value={swap.with} onChange={(e) => setSwap({ ...swap, with: e.target.value })}><option value="">Choose coworker…</option>{coworkers.map((x) => <option key={x.id} value={x.id}>{x.title}{x.dept ? ` · ${x.dept}` : ""}</option>)}</select></label>
-        <label>Date affected<input type="date" value={swap.due} onChange={(e) => setSwap({ ...swap, due: e.target.value })} /></label>
-        <label>Reason<textarea rows={3} value={swap.notes} onChange={(e) => setSwap({ ...swap, notes: e.target.value })} placeholder="e.g. I can't work my rest day, can we swap?" /></label>
-        <button className="btn">Submit request</button></form></Modal>}
-    </div>
-  );
-}
-
 /* ================== DERIVED ================== */
 const allRows = (data) => Object.entries(data).flatMap(([k, v]) => (Array.isArray(v) ? v.map((r) => ({ ...r, _k: k })) : []));
-function useAlerts(data, users = []) {
+function useAlerts(data) {
   return useMemo(() => {
     const out = [], rows = allRows(data), now = new Date();
     rows.forEach((r) => {
-      if (r._k.startsWith("inventory") && Number(r.qty) <= Number(r.min)) out.push({ id: "lo" + r.id + r._k, t: `Low stock: ${r.title} (${r.qty}/${r.min})`, lvl: "bad", to: ["inventory"] });
       if (r._k.includes("leave-applications") && r.status === "Pending") out.push({ id: "lv" + r.id, t: `Pending leave: ${r.title}`, lvl: "warn", to: ["leave-management", "leave-applications"] });
+      if (r._k === "employee-requests:requests" && r.status === "Pending") out.push({ id: "qr" + r.id, t: `Pending request: ${r.title} — ${r.ref || "request"}`, lvl: "warn", to: ["employee-requests", "requests"] });
       if (r._k.includes("other-employment-documents") && ["Expired", "Incomplete"].includes(r.status)) out.push({ id: "er" + r.id, t: `${r.status} requirement: ${r.ref} (${r.title})`, lvl: "warn", to: ["employee-management", "other-employment-documents"] });
-      if (r._k.startsWith("bills") && r.due <= plus(7) && r.status !== "Completed") out.push({ id: "bl" + r.id, t: `Bill due ${r.due}: ${r.title}`, lvl: "warn", to: ["bills-payments"] });
       if (r._k === EK && r.birth) { const d = new Date(r.birth), n = new Date(now.getFullYear(), d.getMonth(), d.getDate()), diff = Math.round((n - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5); if (diff >= 0 && diff <= 7) out.push({ id: "bd" + r.id + now.getFullYear(), t: `Birthday ${diff === 0 ? "today" : "in " + diff + " days"}: ${r.title}`, lvl: "warn", to: ["employee-management", "birthdays"] }); }
       if (r.status === "Overdue") out.push({ id: "od" + r.id + r._k, t: `Overdue: ${r.title}`, lvl: "bad", to: dest(r._k) });
     });
@@ -439,9 +335,8 @@ function useAlerts(data, users = []) {
       const unk = unknownIds(logs, emps).length;
       if (unk) out.push({ id: "unk" + unk, t: `${unk} unrecognised biometric ID(s): assign them to employees`, lvl: "warn", to: ["attendance-management"] });
     }
-    users.filter((u) => u.status === "Pending").forEach((u) => out.push({ id: "ua" + u.id, t: `Account awaiting approval: ${u.title}`, lvl: "warn", to: ["user-management"] }));
     return out;
-  }, [data, users]);
+  }, [data]);
 }
 
 /* ================== DASHBOARD HELPERS (the Dashboard itself is in Dashboard.jsx) ================== */
@@ -549,13 +444,6 @@ function Notifs({ alerts, read, setRead, go }) {
   return <div className="card"><div className="mh"><h3>Notification center</h3><button className="btn ghost" onClick={() => setRead(alerts.map((a) => a.id))}>Mark all read</button></div>
     {alerts.length === 0 && <p className="muted">No notifications.</p>}
     {alerts.map((a) => <p key={a.id} className={`al ${a.lvl} click ${read.includes(a.id) ? "rd" : ""}`} onClick={() => open(a)}>{a.t}</p>)}</div>;
-}
-function Roles({ perms, setPerms, log }) {
-  const mods = MODULES.filter((m) => !m.adminOnly);
-  const tog = (id, a) => { const c = perms[id] || []; setPerms({ ...perms, [id]: c.includes(a) ? c.filter((x) => x !== a) : [...c, a] }); log(`Changed HR permission ${id}:${a}`); };
-  return <div className="card tbl"><p className="muted pad">Admin always has full access. Tick what HR users may do in each module.</p>
-    <table><thead><tr><th>Module (HR role)</th>{ACTIONS.map((a) => <th key={a}>{a}</th>)}</tr></thead><tbody>
-      {mods.map((m) => <tr key={m.id}><td>{m.label}</td>{ACTIONS.map((a) => <td key={a}><input type="checkbox" checked={(perms[m.id] || []).includes(a)} onChange={() => tog(m.id, a)} /></td>)}</tr>)}</tbody></table></div>;
 }
 const Audit = ({ audit }) => <div className="card tbl"><table><thead><tr><th>When</th><th>User</th><th>Action</th></tr></thead><tbody>{audit.map((a, i) => <tr key={i}><td>{a.at}</td><td>{a.who}</td><td>{a.action}</td></tr>)}{!audit.length && <tr><td colSpan={3} className="muted pad">No activity logged yet.</td></tr>}</tbody></table></div>;
 function Settings({ theme, setTheme, notify }) {
